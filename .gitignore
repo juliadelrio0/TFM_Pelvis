@@ -1,0 +1,34 @@
+# Datos reales de pacientes: NUNCA al repo
+data/
+*.dcm
+*.dicom
+
+# Notas personales (solo para mí)
+notas.md
+
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node / React
+node_modules/
+dist/
+build/
+
+# Modelos y resultados pesados
+*.pt
+*.pth
+runs/
+
+# Sistema / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.claude/settings.local.json
