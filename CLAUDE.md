@@ -89,9 +89,14 @@ Cuando se tome una decisión, propón añadirla a esta sección.
 ## 4. Git y ramas
 
 - **Nunca trabajes en `main`.** `main` solo recibe cambios mediante Pull Request.
-- **Una rama por tarea**, creada desde `main` actualizado:
+- **Una rama por tarea grande**, creada desde `main` actualizado. Una rama corresponde a
+  un bloque de trabajo con sentido propio (p. ej. toda la anotación de fracturas), no a
+  cada pequeño cambio. Dentro de la rama, **un commit por cada paso pequeño**, con un
+  mensaje que explique qué se ha hecho, para que el historial cuente cómo avanzó.
+  No propongas abrir una rama nueva para cada paso: si dudas de si algo merece rama
+  propia, pregúntame.
   - `feature/<descripcion-corta>` para funcionalidades nuevas
-    (p. ej. `feature/draw-bounding-boxes`).
+    (p. ej. `feature/fracture-annotation`).
   - `fix/<descripcion-corta>` para corregir errores.
   - `docs/<descripcion-corta>` para documentación.
 - Antes de empezar una tarea, comprueba en qué rama estamos. Si estamos en `main`,
