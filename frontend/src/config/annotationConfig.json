@@ -8,7 +8,17 @@
       "allowNotEvaluable": false,
       "options": [
         { "value": "right", "label": "Derecha" },
-        { "value": "left", "label": "Izquierda" }
+        { "value": "left", "label": "Izquierda" },
+        { "value": "central", "label": "Central" }
+      ]
+    },
+    {
+      "id": "aoRegion",
+      "label": "Región AO/OTA",
+      "allowNotEvaluable": true,
+      "options": [
+        { "value": "61", "label": "61 · Anillo pélvico" },
+        { "value": "62", "label": "62 · Acetábulo" }
       ]
     },
     {
@@ -20,6 +30,16 @@
     }
   ],
   "imageFields": [
+    {
+      "id": "hasFracture",
+      "label": "¿Hay fractura?",
+      "allowNotEvaluable": true,
+      "options": [
+        { "value": "yes", "label": "Sí" },
+        { "value": "no", "label": "No", "negative": true },
+        { "value": "indeterminate", "label": "Indeterminado" }
+      ]
+    },
     {
       "id": "aoPelvicRing",
       "label": "Categoría global (AO/OTA 61)",
