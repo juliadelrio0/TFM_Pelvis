@@ -124,10 +124,9 @@ Cuando se tome una decisión, propón añadirla a esta sección.
   que está en `.gitignore`. No leas, abras, copies ni muestres el contenido de `data/`:
   no se pueden enviar imágenes ni datos clínicos a servicios de IA externos, y tú eres
   uno.
-- Para desarrollar y hacer la demo usa **solo** imágenes de ejemplo sin datos reales
-  en `samples/`: de momento, imágenes de prueba generadas (no hace falta que sean
-  radiografías de verdad para probar la interfaz) y, más adelante, radiografías de
-  dominio público cuya licencia lo permita, que elegiré yo.
+- Para desarrollar y hacer la demo usa **solo** imágenes de ejemplo en `samples/`:
+  radiografías de un dataset público cuya licencia permite usarlas, elegido por mí.
+  `samples/` es una carpeta **local** (está en `.gitignore`): no se sube al repositorio.
 - No escribas nombres, NHC, fechas de nacimiento ni otros identificadores en código,
   tests, comentarios ni datos de ejemplo.
 - Nada de secretos (contraseñas, tokens, claves) en el código: van en un `.env` local,
@@ -141,7 +140,7 @@ frontend/   Aplicación React de anotación
 backend/    Servidor/API (tecnología pendiente)
 models/     Parte 2: preparación de datos, entrenamiento y evaluación
 docs/       Documentación, decisiones y manual de uso
-samples/    Imágenes de ejemplo SIN datos reales
+samples/    Imágenes de ejemplo de un dataset público (local, en .gitignore)
 data/       Datos reales locales (en .gitignore, nunca en el repo)
 ```
 
