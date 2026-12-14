@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Image as KonvaImage, Layer, Stage } from 'react-konva'
+import { Image as KonvaImage, Layer, Rect, Stage } from 'react-konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
+import type { FractureBox } from '../types'
 
 // Vista actual del lienzo:
 //  - scale: zoom (1 = tamaño real de la imagen, 0.5 = la mitad...).
@@ -16,19 +17,41 @@ type Size = {
   height: number
 }
 
+type Point = {
+  x: number
+  y: number
+}
+
+// Modo de trabajo del ratón sobre la imagen.
+//  - 'pan': arrastrar mueve la imagen.
+//  - 'draw': arrastrar dibuja un cuadro de fractura.
+type Mode = 'pan' | 'draw'
+
+// Cuadro que se está dibujando: desde dónde se pulsó hasta dónde está ahora el ratón.
+// Ambos puntos en coordenadas de la imagen.
+type Draft = {
+  start: Point
+  current: Point
+}
+
 // Cuánto cambia el zoom en cada "paso" de la rueda del ratón (10 %).
 const ZOOM_STEP = 1.1
 // Límites del zoom, para no perder la imagen de vista.
 const MIN_SCALE = 0.05
 const MAX_SCALE = 20
+// Tamaño mínimo (en píxeles de la imagen) para guardar un cuadro.
+// Evita crear cuadros diminutos con un simple clic.
+const MIN_BOX_SIZE = 5
 
 type ImageViewerProps = {
   image: HTMLImageElement
+  boxes: FractureBox[]
+  onAddBox: (box: FractureBox) => void
 }
 
 // Visor de la radiografía: muestra la imagen en un lienzo de Konva y permite
-// hacer zoom con la rueda del ratón y moverla arrastrando.
-function ImageViewer({ image }: ImageViewerProps) {
+// hacer zoom con la rueda, moverla arrastrando y dibujar cuadros de fractura.
+function ImageViewer({ image, boxes, onAddBox }: ImageViewerProps) {
   // Referencia al <div> que contiene el lienzo, para medir su tamaño.
   const containerRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<Size>({ width: 0, height: 0 })
@@ -36,6 +59,9 @@ function ImageViewer({ image }: ImageViewerProps) {
   // null significa «ajustada a la pantalla». Mientras sea null, la vista se
   // calcula a partir del tamaño disponible (y se recalcula si la ventana cambia).
   const [view, setView] = useState<View | null>(null)
+
+  const [mode, setMode] = useState<Mode>('pan')
+  const [draft, setDraft] = useState<Draft | null>(null)
 
   // Medimos el contenedor al montarlo y cada vez que cambia de tamaño.
   useEffect(() => {
@@ -53,6 +79,17 @@ function ImageViewer({ image }: ImageViewerProps) {
   }, [])
 
   const currentView = view ?? fitToScreen(image, size)
+
+  // Posición del ratón convertida a coordenadas de la imagen,
+  // o null si no se conoce (por ejemplo, si el ratón está fuera del lienzo).
+  function getPointerInImage(event: KonvaEventObject<MouseEvent>): Point | null {
+    const pointer = event.target.getStage()?.getPointerPosition()
+    if (!pointer) return null
+    return {
+      x: (pointer.x - currentView.x) / currentView.scale,
+      y: (pointer.y - currentView.y) / currentView.scale,
+    }
+  }
 
   // Zoom con la rueda, manteniendo fijo el punto que está bajo el ratón.
   // Basado en el ejemplo «Zooming relative to pointer» de la documentación de Konva.
@@ -87,15 +124,46 @@ function ImageViewer({ image }: ImageViewerProps) {
   // Al soltar tras arrastrar, guardamos la nueva posición.
   function handleDragEnd(event: KonvaEventObject<DragEvent>) {
     const stage = event.target.getStage()
-    // Solo nos interesa cuando se arrastra el lienzo entero (no otras figuras futuras).
+    // Solo nos interesa cuando se arrastra el lienzo entero (no otras figuras).
     if (!stage || event.target !== stage) return
     setView({ scale: currentView.scale, x: stage.x(), y: stage.y() })
+  }
+
+  // --- Dibujo de cuadros ---
+
+  // Pulsar el ratón: empieza un cuadro (solo en modo dibujo y dentro de la imagen).
+  function handleMouseDown(event: KonvaEventObject<MouseEvent>) {
+    if (mode !== 'draw') return
+    const point = getPointerInImage(event)
+    if (!point || !isInsideImage(point, image)) return
+    setDraft({ start: point, current: point })
+  }
+
+  // Mover el ratón: actualiza la esquina opuesta del cuadro que se está dibujando.
+  function handleMouseMove(event: KonvaEventObject<MouseEvent>) {
+    if (!draft) return
+    const point = getPointerInImage(event)
+    if (!point) return
+    // Si el ratón sale de la imagen, el cuadro se queda en el borde.
+    setDraft({ start: draft.start, current: clampToImage(point, image) })
+  }
+
+  // Soltar el ratón (o salir del lienzo): termina el cuadro y lo guarda si es válido.
+  function finishDrawing() {
+    if (!draft) return
+    const rect = draftToRect(draft)
+    if (rect.width >= MIN_BOX_SIZE && rect.height >= MIN_BOX_SIZE) {
+      onAddBox({ id: crypto.randomUUID(), ...rect })
+    }
+    setDraft(null)
   }
 
   return (
     <div
       ref={containerRef}
-      className="relative min-w-0 flex-1 cursor-grab overflow-hidden bg-neutral-900 active:cursor-grabbing"
+      className={`relative min-w-0 flex-1 overflow-hidden bg-neutral-900 ${
+        mode === 'draw' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+      }`}
     >
       {/* El lienzo solo se dibuja cuando ya sabemos cuánto mide el contenedor */}
       {size.width > 0 && (
@@ -106,17 +174,57 @@ function ImageViewer({ image }: ImageViewerProps) {
           scaleY={currentView.scale}
           x={currentView.x}
           y={currentView.y}
-          draggable
+          draggable={mode === 'pan'}
           onWheel={handleWheel}
           onDragEnd={handleDragEnd}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={finishDrawing}
+          onMouseLeave={finishDrawing}
         >
           <Layer>
             <KonvaImage image={image} />
+
+            {/* Cuadros de fractura ya guardados */}
+            {boxes.map((box) => (
+              <Rect
+                key={box.id}
+                x={box.x}
+                y={box.y}
+                width={box.width}
+                height={box.height}
+                stroke="#ef4444"
+                strokeWidth={2}
+                // El grosor del borde no cambia con el zoom.
+                strokeScaleEnabled={false}
+              />
+            ))}
+
+            {/* Cuadro que se está dibujando ahora mismo (discontinuo) */}
+            {draft && (
+              <Rect
+                {...draftToRect(draft)}
+                stroke="#facc15"
+                strokeWidth={2}
+                strokeScaleEnabled={false}
+                dash={[6, 4]}
+              />
+            )}
           </Layer>
         </Stage>
       )}
 
-      {/* Controles superpuestos en la esquina superior derecha */}
+      {/* Herramientas, en la esquina superior izquierda */}
+      <div className="absolute top-3 left-3 flex overflow-hidden rounded bg-white/90 text-xs font-medium">
+        <ModeButton active={mode === 'pan'} onClick={() => setMode('pan')}>
+          Mover
+        </ModeButton>
+        <ModeButton active={mode === 'draw'} onClick={() => setMode('draw')}>
+          Dibujar fractura
+        </ModeButton>
+      </div>
+
+      {/* Zoom, en la esquina superior derecha */}
       <div className="absolute top-3 right-3 flex items-center gap-2">
         <span className="rounded bg-black/60 px-2 py-1 text-xs text-white">
           {Math.round(currentView.scale * 100)} %
@@ -131,6 +239,51 @@ function ImageViewer({ image }: ImageViewerProps) {
       </div>
     </div>
   )
+}
+
+type ModeButtonProps = {
+  active: boolean
+  onClick: () => void
+  children: string
+}
+
+// Botón de la barra de herramientas. El activo se resalta en azul.
+function ModeButton({ active, onClick, children }: ModeButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`px-3 py-1 ${
+        active ? 'bg-blue-600 text-white' : 'text-neutral-900 hover:bg-white'
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
+// Convierte el cuadro en dibujo (dos esquinas) en x, y, ancho y alto.
+// Math.min/abs hacen que funcione aunque se arrastre hacia arriba o a la izquierda.
+function draftToRect(draft: Draft) {
+  return {
+    x: Math.min(draft.start.x, draft.current.x),
+    y: Math.min(draft.start.y, draft.current.y),
+    width: Math.abs(draft.current.x - draft.start.x),
+    height: Math.abs(draft.current.y - draft.start.y),
+  }
+}
+
+function isInsideImage(point: Point, image: HTMLImageElement): boolean {
+  return (
+    point.x >= 0 && point.y >= 0 && point.x <= image.width && point.y <= image.height
+  )
+}
+
+function clampToImage(point: Point, image: HTMLImageElement): Point {
+  return {
+    x: clamp(point.x, 0, image.width),
+    y: clamp(point.y, 0, image.height),
+  }
 }
 
 // Calcula la vista que hace caber la imagen entera, centrada, con un pequeño margen.

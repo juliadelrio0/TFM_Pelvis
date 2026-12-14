@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
 import ImageViewer from './components/ImageViewer'
+import type { FractureBox } from './types'
 
 // Imagen abierta por el usuario.
 //  - url: dirección temporal que crea el navegador para leer el archivo.
@@ -19,6 +20,14 @@ type LoadedImage = {
 function App() {
   // Estado: la imagen abierta, o null si todavía no hay ninguna.
   const [image, setImage] = useState<LoadedImage | null>(null)
+  // Cuadros de fractura marcados sobre la imagen actual.
+  const [boxes, setBoxes] = useState<FractureBox[]>([])
+
+  // Añade un cuadro nuevo. Creamos una lista nueva en vez de modificar la
+  // anterior: React solo detecta el cambio si el estado es un objeto distinto.
+  function addBox(box: FractureBox) {
+    setBoxes((previous) => [...previous, box])
+  }
 
   // Se ejecuta cuando el usuario elige un archivo en el selector.
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -34,7 +43,11 @@ function App() {
     // Cargamos la imagen en un elemento <img> en memoria. Cuando termina de
     // cargarse (onload), ya conocemos su tamaño y la guardamos en el estado.
     const element = new window.Image()
-    element.onload = () => setImage({ url, name: file.name, element })
+    element.onload = () => {
+      setImage({ url, name: file.name, element })
+      // De momento, al abrir otra imagen se descartan los cuadros de la anterior.
+      setBoxes([])
+    }
     element.onerror = () => {
       URL.revokeObjectURL(url)
       alert('No se ha podido abrir la imagen. Usa un archivo PNG o JPEG.')
@@ -75,7 +88,12 @@ function App() {
             key={image.url}: con cada imagen nueva React crea un visor nuevo,
             así el zoom y la posición vuelven a empezar «ajustados a la pantalla». */}
         {image ? (
-          <ImageViewer key={image.url} image={image.element} />
+          <ImageViewer
+            key={image.url}
+            image={image.element}
+            boxes={boxes}
+            onAddBox={addBox}
+          />
         ) : (
           <section className="flex min-w-0 flex-1 items-center justify-center bg-neutral-900">
             <p className="text-neutral-400">Ninguna imagen cargada</p>
@@ -85,7 +103,10 @@ function App() {
         {/* Panel lateral: si el contenido no cabe, hace scroll por sí solo */}
         <aside className="w-80 space-y-4 overflow-y-auto border-l border-neutral-300 bg-white p-4">
           <PanelSection title="Fracturas">
-            Sin fracturas marcadas.
+            {/* La lista detallada llegará en el siguiente paso */}
+            {boxes.length === 0
+              ? 'Sin fracturas marcadas.'
+              : `${boxes.length} fractura(s) marcada(s).`}
           </PanelSection>
           <PanelSection title="Categoría global (AO/OTA 61)">
             Pendiente.
