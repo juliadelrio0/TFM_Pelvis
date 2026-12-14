@@ -75,14 +75,21 @@ datos, formato, estructura de carpetas...), preséntame 2 o 3 opciones con venta
 inconvenientes y una recomendación, y espera mi respuesta.
 
 Ya decidido:
-- **Frontend:** React.
+- **Frontend:** React + TypeScript, construido con Vite.
+- **Dibujo sobre la imagen:** react-konva.
+- **Estilos:** Tailwind CSS.
+- **Archivo de configuración** (escalas y desplegables): JSON.
+- **Guardado de anotaciones en la demo:** JSON propio, descargable desde el navegador.
 - **Control de versiones:** Git + GitHub.
 
+Estas decisiones se pueden revisar si en la práctica no funcionan bien.
+
 Pendiente (pregúntame antes de dar nada por hecho):
-- **Backend:** probablemente Python (en el anteproyecto aparece FastAPI), sin confirmar.
+- **Backend:** más adelante; probablemente Python con FastAPI, sin confirmar.
 - Base de datos / almacenamiento de anotaciones.
-- Herramienta de construcción del frontend, librería para dibujar sobre la imagen,
-  formato de exportación (p. ej. COCO), uso de Docker.
+- Formato estándar de exportación para entrenar modelos (p. ej. COCO, YOLO): en la
+  parte 2, como conversor desde el JSON propio.
+- **Docker:** más adelante.
 
 Cuando se tome una decisión, propón añadirla a esta sección.
 
