@@ -33,6 +33,13 @@ function App() {
     setSelectedId(box.id) // El cuadro recién dibujado queda seleccionado.
   }
 
+  // Sustituye un cuadro por su versión modificada (tras moverlo o redimensionarlo).
+  function updateBox(updated: FractureBox) {
+    setBoxes((previous) =>
+      previous.map((box) => (box.id === updated.id ? updated : box)),
+    )
+  }
+
   // Borra un cuadro: nos quedamos con todos los que tienen otro id.
   function deleteBox(id: string) {
     setBoxes((previous) => previous.filter((box) => box.id !== id))
@@ -128,6 +135,7 @@ function App() {
             boxes={boxes}
             selectedId={selectedId}
             onAddBox={addBox}
+            onUpdateBox={updateBox}
             onSelectBox={setSelectedId}
           />
         ) : (

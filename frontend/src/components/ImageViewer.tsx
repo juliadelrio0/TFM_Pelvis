@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Image as KonvaImage, Layer, Rect, Stage } from 'react-konva'
+import { Image as KonvaImage, Layer, Rect, Stage, Transformer } from 'react-konva'
+import type Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import type { FractureBox } from '../types'
 
@@ -48,17 +49,19 @@ type ImageViewerProps = {
   boxes: FractureBox[]
   selectedId: string | null
   onAddBox: (box: FractureBox) => void
+  onUpdateBox: (box: FractureBox) => void
   onSelectBox: (id: string | null) => void
 }
 
 // Visor de la radiografía: muestra la imagen en un lienzo de Konva y permite
 // hacer zoom con la rueda, moverla arrastrando, dibujar cuadros de fractura
-// y seleccionarlos.
+// y seleccionarlos, moverlos y cambiarles el tamaño.
 function ImageViewer({
   image,
   boxes,
   selectedId,
   onAddBox,
+  onUpdateBox,
   onSelectBox,
 }: ImageViewerProps) {
   // Referencia al <div> que contiene el lienzo, para medir su tamaño.
@@ -71,6 +74,23 @@ function ImageViewer({
 
   const [mode, setMode] = useState<Mode>('pan')
   const [draft, setDraft] = useState<Draft | null>(null)
+
+  // Referencias a objetos de Konva: el cuadro seleccionado y el «transformador»
+  // (las asas para cambiar el tamaño).
+  const selectedRectRef = useRef<Konva.Rect>(null)
+  const transformerRef = useRef<Konva.Transformer>(null)
+
+  // Solo se puede editar un cuadro en modo «Mover» y si hay uno seleccionado.
+  const canEdit = mode === 'pan' && selectedId !== null
+
+  // Konva no tiene una forma «declarativa» de decirle al transformador qué
+  // figura editar: hay que engancharlo a mano cuando cambia la selección.
+  // (Así lo indica la documentación de react-konva.)
+  useEffect(() => {
+    if (canEdit && transformerRef.current && selectedRectRef.current) {
+      transformerRef.current.nodes([selectedRectRef.current])
+    }
+  }, [canEdit, selectedId])
 
   // Medimos el contenedor al montarlo y cada vez que cambia de tamaño.
   useEffect(() => {
@@ -179,9 +199,49 @@ function ImageViewer({
 
   // Clic en cualquier otra parte del lienzo (modo «Mover»): quita la selección.
   // Konva no lanza este clic si se acaba de arrastrar la imagen.
-  function handleStageClick() {
+  function handleStageClick(event: KonvaEventObject<MouseEvent>) {
     if (mode !== 'pan') return
+    // Un clic en un asa del transformador no debe quitar la selección.
+    if (event.target.getParent()?.getClassName() === 'Transformer') return
     onSelectBox(null)
+  }
+
+  // --- Edición: mover y cambiar el tamaño ---
+
+  // Al soltar un cuadro arrastrado: guardamos su nueva posición.
+  function handleBoxDragEnd(event: KonvaEventObject<DragEvent>, box: FractureBox) {
+    event.cancelBubble = true // Que el lienzo no lo tome por un arrastre de la imagen.
+    const node = event.target
+    const updated = clampBoxToImage({ ...box, x: node.x(), y: node.y() }, image)
+    // Recolocamos la figura a mano: si el valor ajustado coincide con el que
+    // ya había en el estado, React no vería cambios y el cuadro se quedaría fuera.
+    node.position({ x: updated.x, y: updated.y })
+    onUpdateBox(updated)
+  }
+
+  // Al soltar un asa del transformador: guardamos el nuevo tamaño.
+  // El transformador no cambia width/height, sino la escala de la figura.
+  // Convertimos esa escala en un ancho y un alto nuevos y la dejamos en 1.
+  function handleTransformEnd(box: FractureBox) {
+    const node = selectedRectRef.current
+    if (!node) return
+
+    const width = node.width() * node.scaleX()
+    const height = node.height() * node.scaleY()
+    const updated = clampBoxToImage(
+      { ...box, x: node.x(), y: node.y(), width, height },
+      image,
+    )
+    // Igual que al arrastrar: dejamos la figura exactamente como el valor guardado.
+    node.setAttrs({
+      x: updated.x,
+      y: updated.y,
+      width: updated.width,
+      height: updated.height,
+      scaleX: 1,
+      scaleY: 1,
+    })
+    onUpdateBox(updated)
   }
 
   return (
@@ -218,6 +278,11 @@ function ImageViewer({
               return (
                 <Rect
                   key={box.id}
+                  // Solo el cuadro seleccionado tiene referencia (para el transformador).
+                  ref={isSelected ? selectedRectRef : undefined}
+                  draggable={isSelected && mode === 'pan'}
+                  onDragEnd={(event) => handleBoxDragEnd(event, box)}
+                  onTransformEnd={() => handleTransformEnd(box)}
                   x={box.x}
                   y={box.y}
                   width={box.width}
@@ -233,6 +298,21 @@ function ImageViewer({
                 />
               )
             })}
+
+            {/* Asas para cambiar el tamaño del cuadro seleccionado */}
+            {canEdit && (
+              <Transformer
+                ref={transformerRef}
+                rotateEnabled={false} // Los cuadros de detección no se giran.
+                flipEnabled={false} // No se puede «dar la vuelta» al cuadro.
+                keepRatio={false} // Ancho y alto se cambian por separado.
+                ignoreStroke // El borde no cuenta para el tamaño.
+                // Impide hacer el cuadro más pequeño que 5 px de pantalla.
+                boundBoxFunc={(oldBox, newBox) =>
+                  newBox.width < 5 || newBox.height < 5 ? oldBox : newBox
+                }
+              />
+            )}
 
             {/* Cuadro que se está dibujando ahora mismo (discontinuo) */}
             {draft && (
@@ -317,6 +397,20 @@ function clampToImage(point: Point, image: HTMLImageElement): Point {
   return {
     x: clamp(point.x, 0, image.width),
     y: clamp(point.y, 0, image.height),
+  }
+}
+
+// Ajusta un cuadro para que no se salga de la imagen:
+// primero recorta el tamaño si es mayor que la imagen y luego lo desplaza dentro.
+function clampBoxToImage(box: FractureBox, image: HTMLImageElement): FractureBox {
+  const width = Math.min(box.width, image.width)
+  const height = Math.min(box.height, image.height)
+  return {
+    ...box,
+    width,
+    height,
+    x: clamp(box.x, 0, image.width - width),
+    y: clamp(box.y, 0, image.height - height),
   }
 }
 
