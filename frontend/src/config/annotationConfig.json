@@ -14,7 +14,7 @@
       "id": "grade",
       "label": "Grado",
       "allowNotEvaluable": false,
-      "pending": "Escala pendiente de definir con la médica",
+      "pending": "Escala pendiente de definir",
       "options": []
     }
   ],

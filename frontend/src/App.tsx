@@ -4,7 +4,8 @@ import FractureForm from './components/FractureForm'
 import FractureList from './components/FractureList'
 import ImageViewer from './components/ImageViewer'
 import { annotationConfig } from './config/annotationConfig'
-import type { FieldValue, FractureBox } from './types'
+import FieldSelect from './components/FieldSelect'
+import type { FieldValue, FieldValues, FractureBox } from './types'
 
 // Imagen abierta por el usuario.
 //  - url: dirección temporal que crea el navegador para leer el archivo.
@@ -27,6 +28,13 @@ function App() {
   const [boxes, setBoxes] = useState<FractureBox[]>([])
   // id del cuadro seleccionado, o null si no hay ninguno.
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // Campos de la imagen completa (categoría global AO/OTA...), por id de campo.
+  const [imageValues, setImageValues] = useState<FieldValues>({})
+
+  // Cambia un campo de la imagen. value undefined = vuelve a «sin rellenar».
+  function updateImageField(fieldId: string, value: FieldValue | undefined) {
+    setImageValues((previous) => withFieldValue(previous, fieldId, value))
+  }
 
   // Añade un cuadro nuevo. Creamos una lista nueva en vez de modificar la
   // anterior: React solo detecta el cambio si el estado es un objeto distinto.
@@ -52,10 +60,10 @@ function App() {
     setBoxes((previous) =>
       previous.map((box) => {
         if (box.id !== boxId) return box
-        const attributes = { ...box.attributes } // Copia, no modificamos el original.
-        if (value === undefined) delete attributes[fieldId]
-        else attributes[fieldId] = value
-        return { ...box, attributes }
+        return {
+          ...box,
+          attributes: withFieldValue(box.attributes, fieldId, value),
+        }
       }),
     )
   }
@@ -109,9 +117,10 @@ function App() {
     const element = new window.Image()
     element.onload = () => {
       setImage({ url, name: file.name, element })
-      // De momento, al abrir otra imagen se descartan los cuadros de la anterior.
+      // De momento, al abrir otra imagen se descartan las anotaciones de la anterior.
       setBoxes([])
       setSelectedId(null)
+      setImageValues({})
     }
     element.onerror = () => {
       URL.revokeObjectURL(url)
@@ -188,8 +197,18 @@ function App() {
               />
             )}
           </PanelSection>
-          <PanelSection title="Categoría global (AO/OTA 61)">
-            Pendiente.
+          {/* Campos de la imagen completa: salen de imageFields en la configuración */}
+          <PanelSection title="Imagen">
+            <div className="space-y-3">
+              {annotationConfig.imageFields.map((field) => (
+                <FieldSelect
+                  key={field.id}
+                  field={field}
+                  value={imageValues[field.id]}
+                  onChange={(value) => updateImageField(field.id, value)}
+                />
+              ))}
+            </div>
           </PanelSection>
           <PanelSection title="Cadera derecha">Pendiente.</PanelSection>
           <PanelSection title="Cadera izquierda">Pendiente.</PanelSection>
@@ -197,6 +216,20 @@ function App() {
       </main>
     </div>
   )
+}
+
+// Devuelve una copia de `values` con el campo `fieldId` cambiado.
+// Si value es undefined, el campo se quita (vuelve a estar «sin rellenar»).
+// Hacemos una copia porque el estado de React no se modifica directamente.
+function withFieldValue(
+  values: FieldValues,
+  fieldId: string,
+  value: FieldValue | undefined,
+): FieldValues {
+  const copy = { ...values }
+  if (value === undefined) delete copy[fieldId]
+  else copy[fieldId] = value
+  return copy
 }
 
 // Tipos de las props de PanelSection: un título y el contenido de dentro.
