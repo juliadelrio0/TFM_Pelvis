@@ -6,6 +6,9 @@ data/
 # Imágenes de ejemplo para desarrollar (dataset de prueba, solo en local)
 samples/
 
+# Anotaciones exportadas desde la herramienta (pueden ser de imágenes reales)
+*_anotaciones.json
+
 # Notas personales (solo para mí)
 notas.md
 

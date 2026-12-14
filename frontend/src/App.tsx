@@ -26,6 +26,13 @@ import type {
 const EMPTY_HIP_VALUES: HipValues = { right: {}, left: {} }
 const EMPTY_HIP_REGIONS: HipRegions = { right: {}, left: {} }
 
+// «Foto» de una imagen sin ninguna anotación (ver annotationSnapshot, al final).
+const EMPTY_SNAPSHOT = annotationSnapshot([], {}, EMPTY_HIP_VALUES, EMPTY_HIP_REGIONS)
+
+// Texto del aviso cuando se va a perder trabajo sin exportar.
+const UNSAVED_WARNING =
+  'Hay anotaciones sin exportar. Si continúas, se perderán. ¿Quieres continuar?'
+
 // Las dos caderas, en el orden en que aparecen en el panel, con sus textos.
 // (Siempre lado del paciente.)
 const HIP_SIDES: { side: HipSide; title: string; name: string; short: string }[] =
@@ -65,6 +72,27 @@ function App() {
   const [hipValues, setHipValues] = useState<HipValues>(EMPTY_HIP_VALUES)
   // Regiones dibujadas en cada cadera, separadas por lado y por campo.
   const [hipRegions, setHipRegions] = useState<HipRegions>(EMPTY_HIP_REGIONS)
+  // «Foto» de las anotaciones en el último momento en que estaban a salvo:
+  // al abrir la imagen (vacías) o al exportar.
+  const [savedSnapshot, setSavedSnapshot] = useState(EMPTY_SNAPSHOT)
+
+  // ¿Hay cambios sin exportar? Comparamos la foto actual con la guardada.
+  // Es un dato calculado: no hace falta avisar desde cada función que cambia algo.
+  const currentSnapshot = annotationSnapshot(boxes, imageValues, hipValues, hipRegions)
+  const hasUnsavedChanges = currentSnapshot !== savedSnapshot
+
+  // Aviso del navegador al cerrar o recargar la pestaña con cambios sin exportar.
+  // Solo registramos el oyente mientras haya cambios pendientes.
+  useEffect(() => {
+    if (!hasUnsavedChanges) return
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      // Con preventDefault el navegador muestra su propio aviso de confirmación.
+      // (El texto del aviso lo pone el navegador; no se puede personalizar.)
+      event.preventDefault()
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [hasUnsavedChanges])
 
   // Cambia un campo de la imagen. value undefined = vuelve a «sin rellenar».
   function updateImageField(fieldId: string, value: FieldValue | undefined) {
@@ -260,6 +288,8 @@ function App() {
       annotationConfig,
     )
     downloadJson(data, exportFileName(image.name))
+    // Lo exportado ya está a salvo: esta es la nueva foto de referencia.
+    setSavedSnapshot(currentSnapshot)
   }
 
   // Se ejecuta cuando el usuario elige un archivo en el selector.
@@ -287,6 +317,7 @@ function App() {
       setImageValues({})
       setHipValues(EMPTY_HIP_VALUES)
       setHipRegions(EMPTY_HIP_REGIONS)
+      setSavedSnapshot(EMPTY_SNAPSHOT)
     }
     element.onerror = () => {
       URL.revokeObjectURL(url)
@@ -307,7 +338,16 @@ function App() {
 
         {/* La <label> hace de botón: al pulsarla abre el selector de archivos.
             El <input> real queda oculto (sr-only) porque su aspecto no se puede cambiar. */}
-        <label className="cursor-pointer rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700">
+        <label
+          className="cursor-pointer rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700"
+          // Antes de abrir el selector: si hay cambios sin exportar, preguntamos.
+          // preventDefault cancela la apertura del selector si se responde «Cancelar».
+          onClick={(event) => {
+            if (hasUnsavedChanges && !window.confirm(UNSAVED_WARNING)) {
+              event.preventDefault()
+            }
+          }}
+        >
           Abrir imagen
           <input
             type="file"
@@ -321,12 +361,17 @@ function App() {
           <span className="truncate text-sm text-neutral-500">{image.name}</span>
         )}
 
-        {/* ml-auto empuja el botón al extremo derecho de la barra */}
+        {/* ml-auto empuja lo que sigue al extremo derecho de la barra */}
+        <span className="ml-auto text-sm">
+          {hasUnsavedChanges && (
+            <span className="font-medium text-amber-700">● Cambios sin exportar</span>
+          )}
+        </span>
         <button
           type="button"
           onClick={handleExport}
           disabled={!image}
-          className="ml-auto rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
         >
           Exportar anotaciones
         </button>
@@ -435,6 +480,20 @@ function withFieldValue(
   if (value === undefined) delete copy[fieldId]
   else copy[fieldId] = value
   return copy
+}
+
+// «Foto» de todas las anotaciones convertidas en texto. Si dos fotos son
+// iguales, no ha cambiado nada. Es la forma más sencilla de comparar todo el
+// estado de una vez. Si una anotación se cambia y se deja como estaba, puede
+// salir distinta (el orden de los campos cambia) y avisaría de más: es un
+// error «seguro», nunca dejaría de avisar cuando hay cambios reales.
+function annotationSnapshot(
+  boxes: FractureBox[],
+  imageValues: FieldValues,
+  hipValues: HipValues,
+  hipRegions: HipRegions,
+): string {
+  return JSON.stringify({ boxes, imageValues, hipValues, hipRegions })
 }
 
 // Tipos de las props de PanelSection: un título y el contenido de dentro.
