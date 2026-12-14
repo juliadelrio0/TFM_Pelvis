@@ -1,0 +1,56 @@
+# Frontend: herramienta de anotación
+
+Aplicación web en React + TypeScript para anotar radiografías 2D de pelvis.
+Se construye con [Vite](https://vite.dev/).
+
+> Para desarrollar se usan solo imágenes de ejemplo de `samples/`, sin datos reales.
+
+## Requisitos
+
+- Node.js 20.19 o superior, o 22.12 o superior (lo que pide Vite).
+- npm (viene con Node.js).
+
+Para comprobar las versiones instaladas:
+
+```bash
+node --version
+npm --version
+```
+
+## Instalación
+
+Desde la carpeta `frontend/`:
+
+```bash
+npm install
+```
+
+Esto descarga las dependencias en `node_modules/` (no se sube al repositorio).
+
+## Ejecución en desarrollo
+
+```bash
+npm run dev
+```
+
+Abre en el navegador la dirección que aparece en la terminal
+(normalmente `http://localhost:5173`). Al guardar un archivo, la página se actualiza sola.
+
+## Otros comandos
+
+| Comando | Qué hace |
+|---|---|
+| `npm run build` | Comprueba los tipos de TypeScript y genera la versión final en `dist/` |
+| `npm run preview` | Sirve en local la versión generada en `dist/` |
+| `npm run lint` | Revisa el código en busca de errores habituales (con oxlint) |
+
+## Estructura
+
+```
+index.html        Página HTML en la que se monta la aplicación
+src/main.tsx      Punto de entrada: monta el componente App en la página
+src/App.tsx       Componente principal
+public/           Archivos que se sirven tal cual (p. ej. el icono)
+vite.config.ts    Configuración de Vite
+tsconfig*.json    Configuración de TypeScript
+```
