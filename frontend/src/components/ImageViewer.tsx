@@ -182,7 +182,8 @@ function ImageViewer({
     if (!draft) return
     const rect = draftToRect(draft)
     if (rect.width >= MIN_BOX_SIZE && rect.height >= MIN_BOX_SIZE) {
-      onAddBox({ id: crypto.randomUUID(), ...rect })
+      // attributes vacío: todos los campos empiezan «sin rellenar».
+      onAddBox({ id: crypto.randomUUID(), ...rect, attributes: {} })
     }
     setDraft(null)
   }

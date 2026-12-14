@@ -1,14 +1,72 @@
-// Tipos de datos de las anotaciones.
+// Tipos de datos de las anotaciones y de su configuración.
 // Es un primer borrador: el modelo de datos completo se definirá más adelante.
+
+// ---------------------------------------------------------------------------
+// Valores de los campos
+// ---------------------------------------------------------------------------
+
+// Valor de un campo anotado. Hay tres situaciones y no se mezclan:
+//  - Sin rellenar: el campo NO aparece (no hay FieldValue).
+//  - Con respuesta: { status: 'answered', value: '...' }. La respuesta puede ser
+//    un hallazgo negativo (p. ej. «Sin fractura»): eso lo indica la configuración.
+//  - No evaluable: { status: 'notEvaluable' }. Se miró, pero no se puede valorar.
+// Como cada variante tiene su propio `status`, TypeScript no deja crear un
+// valor que sea a la vez «con respuesta» y «no evaluable».
+export type FieldValue =
+  | { status: 'answered'; value: string }
+  | { status: 'notEvaluable' }
+
+// Valores de varios campos, indexados por el id del campo de la configuración.
+// Ejemplo: { laterality: { status: 'answered', value: 'right' } }
+export type FieldValues = Record<string, FieldValue>
+
+// ---------------------------------------------------------------------------
+// Configuración (src/config/annotationConfig.json)
+// ---------------------------------------------------------------------------
+
+// Una opción de un desplegable.
+//  - value: código estable que se guarda (no cambia aunque cambie el texto).
+//  - label: texto que ve la médica.
+//  - negative: true si la opción significa que el hallazgo no está presente.
+export type FieldOption = {
+  value: string
+  label: string
+  negative?: boolean
+}
+
+// Definición de un campo configurable (un desplegable).
+//  - pending: si existe, el campo aún no tiene escala definida y se muestra
+//    desactivado con este aviso.
+export type FieldDefinition = {
+  id: string
+  label: string
+  allowNotEvaluable: boolean
+  options: FieldOption[]
+  pending?: string
+}
+
+// Archivo de configuración completo: campos por fractura, por imagen y por cadera.
+export type AnnotationConfig = {
+  version: number
+  fractureFields: FieldDefinition[]
+  imageFields: FieldDefinition[]
+  hipFields: FieldDefinition[]
+}
+
+// ---------------------------------------------------------------------------
+// Anotaciones
+// ---------------------------------------------------------------------------
 
 // Cuadro delimitador de una fractura.
 // Las coordenadas están en píxeles de la imagen original (no de la pantalla):
 // (x, y) es la esquina superior izquierda; width y height, el ancho y el alto.
 // Así el cuadro no depende del zoom y es lo que necesitarán los modelos.
+// attributes: valores de los campos de config.fractureFields (lateralidad, grado...).
 export type FractureBox = {
   id: string
   x: number
   y: number
   width: number
   height: number
+  attributes: FieldValues
 }

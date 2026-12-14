@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
+import FractureForm from './components/FractureForm'
 import FractureList from './components/FractureList'
 import ImageViewer from './components/ImageViewer'
-import type { FractureBox } from './types'
+import { annotationConfig } from './config/annotationConfig'
+import type { FieldValue, FractureBox } from './types'
 
 // Imagen abierta por el usuario.
 //  - url: dirección temporal que crea el navegador para leer el archivo.
@@ -40,6 +42,24 @@ function App() {
     )
   }
 
+  // Cambia un campo (lateralidad, grado...) de una fractura.
+  // value undefined = el campo vuelve a estar «sin rellenar» (se quita).
+  function updateBoxField(
+    boxId: string,
+    fieldId: string,
+    value: FieldValue | undefined,
+  ) {
+    setBoxes((previous) =>
+      previous.map((box) => {
+        if (box.id !== boxId) return box
+        const attributes = { ...box.attributes } // Copia, no modificamos el original.
+        if (value === undefined) delete attributes[fieldId]
+        else attributes[fieldId] = value
+        return { ...box, attributes }
+      }),
+    )
+  }
+
   // Borra un cuadro: nos quedamos con todos los que tienen otro id.
   function deleteBox(id: string) {
     setBoxes((previous) => previous.filter((box) => box.id !== id))
@@ -68,6 +88,10 @@ function App() {
     // Limpieza: quitamos el oyente antes de poner uno nuevo o al desmontar.
     return () => window.removeEventListener('keydown', handleKeyDown)
   })
+
+  // Fractura seleccionada y su posición en la lista (para el título del formulario).
+  const selectedIndex = boxes.findIndex((box) => box.id === selectedId)
+  const selectedBox = selectedIndex >= 0 ? boxes[selectedIndex] : null
 
   // Se ejecuta cuando el usuario elige un archivo en el selector.
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -153,6 +177,16 @@ function App() {
               onSelect={setSelectedId}
               onDelete={deleteBox}
             />
+            {selectedBox && (
+              <FractureForm
+                box={selectedBox}
+                number={selectedIndex + 1}
+                fields={annotationConfig.fractureFields}
+                onChangeField={(fieldId, value) =>
+                  updateBoxField(selectedBox.id, fieldId, value)
+                }
+              />
+            )}
           </PanelSection>
           <PanelSection title="Categoría global (AO/OTA 61)">
             Pendiente.
