@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Image as KonvaImage, Layer, Rect, Stage, Transformer } from 'react-konva'
+import {
+  Image as KonvaImage,
+  Label,
+  Layer,
+  Rect,
+  Stage,
+  Tag,
+  Text,
+  Transformer,
+} from 'react-konva'
 import type Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
 import type { FractureBox } from '../types'
@@ -47,6 +56,8 @@ const MIN_BOX_SIZE = 5
 type ImageViewerProps = {
   image: HTMLImageElement
   boxes: FractureBox[]
+  // Color de los cuadros de fractura (viene de la configuración).
+  fractureColor: string
   selectedId: string | null
   onAddBox: (box: FractureBox) => void
   onUpdateBox: (box: FractureBox) => void
@@ -59,6 +70,7 @@ type ImageViewerProps = {
 function ImageViewer({
   image,
   boxes,
+  fractureColor,
   selectedId,
   onAddBox,
   onUpdateBox,
@@ -74,6 +86,9 @@ function ImageViewer({
 
   const [mode, setMode] = useState<Mode>('pan')
   const [draft, setDraft] = useState<Draft | null>(null)
+  // id del cuadro que se está arrastrando o redimensionando ahora mismo.
+  // Mientras tanto ocultamos su etiqueta, que solo se recoloca al soltar.
+  const [editingId, setEditingId] = useState<string | null>(null)
 
   // Referencias a objetos de Konva: el cuadro seleccionado y el «transformador»
   // (las asas para cambiar el tamaño).
@@ -212,6 +227,7 @@ function ImageViewer({
   // Al soltar un cuadro arrastrado: guardamos su nueva posición.
   function handleBoxDragEnd(event: KonvaEventObject<DragEvent>, box: FractureBox) {
     event.cancelBubble = true // Que el lienzo no lo tome por un arrastre de la imagen.
+    setEditingId(null)
     const node = event.target
     const updated = clampBoxToImage({ ...box, x: node.x(), y: node.y() }, image)
     // Recolocamos la figura a mano: si el valor ajustado coincide con el que
@@ -224,6 +240,7 @@ function ImageViewer({
   // El transformador no cambia width/height, sino la escala de la figura.
   // Convertimos esa escala en un ancho y un alto nuevos y la dejamos en 1.
   function handleTransformEnd(box: FractureBox) {
+    setEditingId(null)
     const node = selectedRectRef.current
     if (!node) return
 
@@ -273,7 +290,9 @@ function ImageViewer({
           <Layer>
             <KonvaImage image={image} />
 
-            {/* Cuadros de fractura ya guardados. El seleccionado, en azul. */}
+            {/* Cuadros de fractura ya guardados. Todos con el color de fractura;
+                el seleccionado se distingue por el borde más grueso y el
+                relleno más intenso (no por el color, que indica el tipo). */}
             {boxes.map((box) => {
               const isSelected = box.id === selectedId
               return (
@@ -282,23 +301,41 @@ function ImageViewer({
                   // Solo el cuadro seleccionado tiene referencia (para el transformador).
                   ref={isSelected ? selectedRectRef : undefined}
                   draggable={isSelected && mode === 'pan'}
+                  onDragStart={() => setEditingId(box.id)}
                   onDragEnd={(event) => handleBoxDragEnd(event, box)}
+                  onTransformStart={() => setEditingId(box.id)}
                   onTransformEnd={() => handleTransformEnd(box)}
                   x={box.x}
                   y={box.y}
                   width={box.width}
                   height={box.height}
-                  stroke={isSelected ? '#3b82f6' : '#ef4444'}
-                  strokeWidth={isSelected ? 3 : 2}
+                  stroke={fractureColor}
+                  strokeWidth={isSelected ? 4 : 2}
                   // El grosor del borde no cambia con el zoom.
                   strokeScaleEnabled={false}
-                  // Relleno casi transparente: permite hacer clic dentro del
-                  // cuadro y no solo en su borde.
-                  fill={isSelected ? 'rgba(59, 130, 246, 0.15)' : 'rgba(239, 68, 68, 0.08)'}
+                  // Relleno semitransparente del mismo color. Además permite
+                  // hacer clic dentro del cuadro y no solo en su borde.
+                  fill={hexToRgba(fractureColor, isSelected ? 0.25 : 0.08)}
                   onClick={(event) => handleBoxClick(event, box.id)}
                 />
               )
             })}
+
+            {/* Etiquetas con el número de cada fractura, encima de su esquina
+                superior izquierda. Van después de los cuadros para quedar por
+                encima. listening={false}: no reciben clics. */}
+            {boxes.map((box, index) =>
+              box.id === editingId ? null : (
+                <BoxLabel
+                  key={box.id}
+                  x={box.x}
+                  y={box.y}
+                  text={String(index + 1)}
+                  color={fractureColor}
+                  scale={currentView.scale}
+                />
+              ),
+            )}
 
             {/* Asas para cambiar el tamaño del cuadro seleccionado */}
             {canEdit && (
@@ -319,7 +356,7 @@ function ImageViewer({
             {draft && (
               <Rect
                 {...draftToRect(draft)}
-                stroke="#facc15"
+                stroke={fractureColor}
                 strokeWidth={2}
                 strokeScaleEnabled={false}
                 dash={[6, 4]}
@@ -375,6 +412,56 @@ function ModeButton({ active, onClick, children }: ModeButtonProps) {
       {children}
     </button>
   )
+}
+
+// Alto de la etiqueta en píxeles de pantalla: tamaño de letra + relleno arriba y abajo.
+const LABEL_FONT_SIZE = 12
+const LABEL_PADDING = 3
+const LABEL_HEIGHT = LABEL_FONT_SIZE + LABEL_PADDING * 2
+
+type BoxLabelProps = {
+  // Esquina superior izquierda del cuadro, en coordenadas de la imagen.
+  x: number
+  y: number
+  text: string
+  color: string
+  // Zoom actual: la etiqueta se escala al revés para verse siempre igual de grande.
+  scale: number
+}
+
+// Etiqueta pequeña (fondo de color y texto oscuro) pegada encima de un cuadro.
+function BoxLabel({ x, y, text, color, scale }: BoxLabelProps) {
+  return (
+    <Label
+      x={x}
+      y={y}
+      // Escala inversa al zoom: si la imagen se ve al doble, la etiqueta se
+      // encoge a la mitad, y en pantalla mantiene siempre el mismo tamaño.
+      scaleX={1 / scale}
+      scaleY={1 / scale}
+      // Subimos la etiqueta su propia altura para que quede encima del cuadro.
+      offsetY={LABEL_HEIGHT}
+      listening={false}
+    >
+      <Tag fill={color} />
+      <Text
+        text={text}
+        fontSize={LABEL_FONT_SIZE}
+        padding={LABEL_PADDING}
+        fill="#111111"
+        fontStyle="bold"
+      />
+    </Label>
+  )
+}
+
+// Convierte un color «#rrggbb» en «rgba(r, g, b, alpha)», es decir, el mismo
+// color con transparencia (alpha: 0 = invisible, 1 = opaco).
+function hexToRgba(hex: string, alpha: number): string {
+  const r = parseInt(hex.slice(1, 3), 16)
+  const g = parseInt(hex.slice(3, 5), 16)
+  const b = parseInt(hex.slice(5, 7), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
 }
 
 // Convierte el cuadro en dibujo (dos esquinas) en x, y, ancho y alto.

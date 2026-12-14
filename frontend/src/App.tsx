@@ -191,6 +191,7 @@ function App() {
             key={image.url}
             image={image.element}
             boxes={boxes}
+            fractureColor={annotationConfig.fractureColor}
             selectedId={selectedId}
             onAddBox={addBox}
             onUpdateBox={updateBox}

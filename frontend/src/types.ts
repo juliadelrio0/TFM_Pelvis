@@ -37,17 +37,22 @@ export type FieldOption = {
 // Definición de un campo configurable (un desplegable).
 //  - pending: si existe, el campo aún no tiene escala definida y se muestra
 //    desactivado con este aviso.
+//  - regionColor: solo en campos con región dibujable (Singh, artrosis):
+//    color de su cuadro en la imagen, en formato «#rrggbb».
 export type FieldDefinition = {
   id: string
   label: string
   allowNotEvaluable: boolean
   options: FieldOption[]
   pending?: string
+  regionColor?: string
 }
 
 // Archivo de configuración completo: campos por fractura, por imagen y por cadera.
+// fractureColor: color de los cuadros de fractura, en formato «#rrggbb».
 export type AnnotationConfig = {
   version: number
+  fractureColor: string
   fractureFields: FieldDefinition[]
   imageFields: FieldDefinition[]
   hipFields: FieldDefinition[]

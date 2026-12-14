@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "fractureColor": "#3b82f6",
   "fractureFields": [
     {
       "id": "laterality",
@@ -36,6 +37,7 @@
       "id": "singh",
       "label": "Índice de Singh",
       "allowNotEvaluable": true,
+      "regionColor": "#facc15",
       "options": [
         { "value": "1", "label": "1" },
         { "value": "2", "label": "2" },
@@ -49,6 +51,7 @@
       "id": "tonnis",
       "label": "Artrosis (Tönnis)",
       "allowNotEvaluable": true,
+      "regionColor": "#ef4444",
       "options": [
         { "value": "0", "label": "0" },
         { "value": "1", "label": "1" },
