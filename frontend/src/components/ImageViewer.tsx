@@ -46,12 +46,21 @@ const MIN_BOX_SIZE = 5
 type ImageViewerProps = {
   image: HTMLImageElement
   boxes: FractureBox[]
+  selectedId: string | null
   onAddBox: (box: FractureBox) => void
+  onSelectBox: (id: string | null) => void
 }
 
 // Visor de la radiografía: muestra la imagen en un lienzo de Konva y permite
-// hacer zoom con la rueda, moverla arrastrando y dibujar cuadros de fractura.
-function ImageViewer({ image, boxes, onAddBox }: ImageViewerProps) {
+// hacer zoom con la rueda, moverla arrastrando, dibujar cuadros de fractura
+// y seleccionarlos.
+function ImageViewer({
+  image,
+  boxes,
+  selectedId,
+  onAddBox,
+  onSelectBox,
+}: ImageViewerProps) {
   // Referencia al <div> que contiene el lienzo, para medir su tamaño.
   const containerRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<Size>({ width: 0, height: 0 })
@@ -158,6 +167,23 @@ function ImageViewer({ image, boxes, onAddBox }: ImageViewerProps) {
     setDraft(null)
   }
 
+  // --- Selección ---
+
+  // Clic en un cuadro (solo en modo «Mover»): lo selecciona.
+  function handleBoxClick(event: KonvaEventObject<MouseEvent>, id: string) {
+    if (mode !== 'pan') return
+    // Evita que el clic llegue también al lienzo (que quitaría la selección).
+    event.cancelBubble = true
+    onSelectBox(id)
+  }
+
+  // Clic en cualquier otra parte del lienzo (modo «Mover»): quita la selección.
+  // Konva no lanza este clic si se acaba de arrastrar la imagen.
+  function handleStageClick() {
+    if (mode !== 'pan') return
+    onSelectBox(null)
+  }
+
   return (
     <div
       ref={containerRef}
@@ -181,24 +207,32 @@ function ImageViewer({ image, boxes, onAddBox }: ImageViewerProps) {
           onMouseMove={handleMouseMove}
           onMouseUp={finishDrawing}
           onMouseLeave={finishDrawing}
+          onClick={handleStageClick}
         >
           <Layer>
             <KonvaImage image={image} />
 
-            {/* Cuadros de fractura ya guardados */}
-            {boxes.map((box) => (
-              <Rect
-                key={box.id}
-                x={box.x}
-                y={box.y}
-                width={box.width}
-                height={box.height}
-                stroke="#ef4444"
-                strokeWidth={2}
-                // El grosor del borde no cambia con el zoom.
-                strokeScaleEnabled={false}
-              />
-            ))}
+            {/* Cuadros de fractura ya guardados. El seleccionado, en azul. */}
+            {boxes.map((box) => {
+              const isSelected = box.id === selectedId
+              return (
+                <Rect
+                  key={box.id}
+                  x={box.x}
+                  y={box.y}
+                  width={box.width}
+                  height={box.height}
+                  stroke={isSelected ? '#3b82f6' : '#ef4444'}
+                  strokeWidth={isSelected ? 3 : 2}
+                  // El grosor del borde no cambia con el zoom.
+                  strokeScaleEnabled={false}
+                  // Relleno casi transparente: permite hacer clic dentro del
+                  // cuadro y no solo en su borde.
+                  fill={isSelected ? 'rgba(59, 130, 246, 0.15)' : 'rgba(239, 68, 68, 0.08)'}
+                  onClick={(event) => handleBoxClick(event, box.id)}
+                />
+              )
+            })}
 
             {/* Cuadro que se está dibujando ahora mismo (discontinuo) */}
             {draft && (

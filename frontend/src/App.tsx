@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
+import FractureList from './components/FractureList'
 import ImageViewer from './components/ImageViewer'
 import type { FractureBox } from './types'
 
@@ -22,12 +23,44 @@ function App() {
   const [image, setImage] = useState<LoadedImage | null>(null)
   // Cuadros de fractura marcados sobre la imagen actual.
   const [boxes, setBoxes] = useState<FractureBox[]>([])
+  // id del cuadro seleccionado, o null si no hay ninguno.
+  const [selectedId, setSelectedId] = useState<string | null>(null)
 
   // Añade un cuadro nuevo. Creamos una lista nueva en vez de modificar la
   // anterior: React solo detecta el cambio si el estado es un objeto distinto.
   function addBox(box: FractureBox) {
     setBoxes((previous) => [...previous, box])
+    setSelectedId(box.id) // El cuadro recién dibujado queda seleccionado.
   }
+
+  // Borra un cuadro: nos quedamos con todos los que tienen otro id.
+  function deleteBox(id: string) {
+    setBoxes((previous) => previous.filter((box) => box.id !== id))
+    if (selectedId === id) setSelectedId(null)
+  }
+
+  // Atajos de teclado: Supr (o Retroceso) borra el cuadro seleccionado,
+  // Esc quita la selección.
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      // Si se está escribiendo en un campo del formulario, no hacemos nada.
+      const target = event.target as HTMLElement
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) return
+
+      if (event.key === 'Escape') {
+        setSelectedId(null)
+      } else if (
+        (event.key === 'Delete' || event.key === 'Backspace') &&
+        selectedId !== null
+      ) {
+        deleteBox(selectedId)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    // Limpieza: quitamos el oyente antes de poner uno nuevo o al desmontar.
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  })
 
   // Se ejecuta cuando el usuario elige un archivo en el selector.
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -47,6 +80,7 @@ function App() {
       setImage({ url, name: file.name, element })
       // De momento, al abrir otra imagen se descartan los cuadros de la anterior.
       setBoxes([])
+      setSelectedId(null)
     }
     element.onerror = () => {
       URL.revokeObjectURL(url)
@@ -92,7 +126,9 @@ function App() {
             key={image.url}
             image={image.element}
             boxes={boxes}
+            selectedId={selectedId}
             onAddBox={addBox}
+            onSelectBox={setSelectedId}
           />
         ) : (
           <section className="flex min-w-0 flex-1 items-center justify-center bg-neutral-900">
@@ -103,10 +139,12 @@ function App() {
         {/* Panel lateral: si el contenido no cabe, hace scroll por sí solo */}
         <aside className="w-80 space-y-4 overflow-y-auto border-l border-neutral-300 bg-white p-4">
           <PanelSection title="Fracturas">
-            {/* La lista detallada llegará en el siguiente paso */}
-            {boxes.length === 0
-              ? 'Sin fracturas marcadas.'
-              : `${boxes.length} fractura(s) marcada(s).`}
+            <FractureList
+              boxes={boxes}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              onDelete={deleteBox}
+            />
           </PanelSection>
           <PanelSection title="Categoría global (AO/OTA 61)">
             Pendiente.
