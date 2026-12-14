@@ -107,6 +107,46 @@ export function selectionKey(selection: Selection): string {
     : `${selection.side}:${selection.fieldId}`
 }
 
+// ---------------------------------------------------------------------------
+// Archivo exportado (JSON que se descarga con «Exportar anotaciones»)
+// ---------------------------------------------------------------------------
+
+// Valor de un campo en el archivo exportado. A diferencia de la app, aquí
+// «sin rellenar» se escribe explícitamente como { status: 'missing' }, para
+// que quien lea el archivo no lo confunda con «el campo no existía».
+export type ExportedFieldValue =
+  | { status: 'missing' }
+  | { status: 'answered'; value: string }
+  | { status: 'notEvaluable' }
+
+// Campo de una cadera: su valor y su región (null si no se dibujó).
+export type ExportedHipField = ExportedFieldValue & { region: Region | null }
+
+// Estructura completa del archivo exportado de una imagen.
+//  - schemaVersion: versión de esta estructura (cambia si cambiamos el formato).
+//  - configVersion: versión de annotationConfig.json con la que se anotó.
+//  - exportedAt: fecha y hora de la exportación (ISO 8601, en UTC).
+//  - image: nombre del archivo, huella SHA-256 y tamaño en píxeles.
+//  - Coordenadas en píxeles enteros de la imagen original.
+export type AnnotationExport = {
+  schemaVersion: number
+  configVersion: number
+  exportedAt: string
+  image: {
+    fileName: string
+    sha256: string
+    width: number
+    height: number
+  }
+  imageFields: Record<string, ExportedFieldValue>
+  fractures: {
+    number: number
+    box: Region
+    fields: Record<string, ExportedFieldValue>
+  }[]
+  hips: Record<HipSide, Record<string, ExportedHipField>>
+}
+
 // Cuadro delimitador de una fractura.
 // Las coordenadas están en píxeles de la imagen original (no de la pantalla):
 // (x, y) es la esquina superior izquierda; width y height, el ancho y el alto.

@@ -7,6 +7,8 @@ import HipSection from './components/HipSection'
 import ImageViewer from './components/ImageViewer'
 import type { AnnotationShape } from './components/ImageViewer'
 import { annotationConfig } from './config/annotationConfig'
+import { buildAnnotationExport } from './export/buildAnnotationExport'
+import { downloadJson, exportFileName, sha256Hex } from './export/fileUtils'
 import { selectionKey } from './types'
 import type {
   DrawTarget,
@@ -36,10 +38,12 @@ const HIP_SIDES: { side: HipSide; title: string; name: string; short: string }[]
 //  - url: dirección temporal que crea el navegador para leer el archivo.
 //  - name: nombre del archivo, para enseñarlo en la barra superior.
 //  - element: la imagen ya cargada, que es lo que necesita Konva para pintarla.
+//  - sha256: huella del contenido del archivo, para el archivo exportado.
 type LoadedImage = {
   url: string
   name: string
   element: HTMLImageElement
+  sha256: string
 }
 
 // Componente principal: reparte la pantalla en tres zonas.
@@ -236,6 +240,28 @@ function App() {
     drawDescription = `${field?.regionLabel ?? field?.label} (cadera ${sideName})`
   }
 
+  // Descarga un JSON con todo lo anotado en la imagen actual.
+  function handleExport() {
+    if (!image) return
+    const data = buildAnnotationExport(
+      {
+        image: {
+          fileName: image.name,
+          sha256: image.sha256,
+          width: image.element.width,
+          height: image.element.height,
+        },
+        imageValues,
+        boxes,
+        hipValues,
+        hipRegions,
+        exportedAt: new Date().toISOString(),
+      },
+      annotationConfig,
+    )
+    downloadJson(data, exportFileName(image.name))
+  }
+
   // Se ejecuta cuando el usuario elige un archivo en el selector.
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -250,8 +276,10 @@ function App() {
     // Cargamos la imagen en un elemento <img> en memoria. Cuando termina de
     // cargarse (onload), ya conocemos su tamaño y la guardamos en el estado.
     const element = new window.Image()
-    element.onload = () => {
-      setImage({ url, name: file.name, element })
+    // async: dentro esperamos (await) a que se calcule la huella del archivo.
+    element.onload = async () => {
+      const sha256 = await sha256Hex(file)
+      setImage({ url, name: file.name, element, sha256 })
       // De momento, al abrir otra imagen se descartan las anotaciones de la anterior.
       setBoxes([])
       setSelection(null)
@@ -292,6 +320,16 @@ function App() {
         {image && (
           <span className="truncate text-sm text-neutral-500">{image.name}</span>
         )}
+
+        {/* ml-auto empuja el botón al extremo derecho de la barra */}
+        <button
+          type="button"
+          onClick={handleExport}
+          disabled={!image}
+          className="ml-auto rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          Exportar anotaciones
+        </button>
       </header>
 
       {/* min-h-0 permite que los hijos tengan su propio scroll dentro del flex */}

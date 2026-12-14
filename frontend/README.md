@@ -61,6 +61,26 @@ u opción basta con editar ese archivo:
 - En `hipFields`, un campo con `regionColor` permite dibujar su región en cada cadera,
   con ese color; `regionLabel` es el nombre corto de su etiqueta en la imagen.
 
+**Importante:** cada vez que se cambien campos u opciones (no solo textos o colores),
+hay que subir el número `version` del archivo. Las anotaciones exportadas guardan esa
+versión, y así se sabe con qué configuración se hicieron.
+
+## Exportar las anotaciones
+
+El botón «Exportar anotaciones» descarga un JSON con todo lo anotado en la imagen abierta
+(`<nombre-imagen>_anotaciones.json`). El archivo se genera en el navegador; no se envía a
+ningún servidor. Contiene:
+
+- `schemaVersion` y `configVersion`: versión del formato y de la configuración.
+- `image`: nombre del archivo, huella SHA-256 del contenido y tamaño en píxeles.
+- `imageFields`, `fractures` y `hips`: todos los campos de la configuración, con
+  `status` `"missing"` (sin rellenar), `"answered"` (con `value`) o `"notEvaluable"`.
+- Cuadros y regiones en píxeles enteros de la imagen original: `{ x, y, width, height }`
+  desde la esquina superior izquierda. Las regiones de cadera sin dibujar son `null`.
+
+Los archivos exportados de imágenes reales son datos de pacientes: no se suben al
+repositorio.
+
 ## Estructura
 
 ```
@@ -70,6 +90,7 @@ src/App.tsx       Componente principal
 src/index.css     Estilos globales: carga Tailwind CSS
 src/types.ts      Tipos de datos de las anotaciones (p. ej. FractureBox)
 src/config/       Configuración de los campos anotables (annotationConfig.json)
+src/export/       Construcción y descarga del JSON exportado
 src/components/   Componentes de la interfaz (p. ej. ImageViewer, el visor con zoom)
 public/           Archivos que se sirven tal cual (p. ej. el icono)
 vite.config.ts    Configuración de Vite
