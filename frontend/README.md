@@ -51,6 +51,7 @@ index.html        Página HTML en la que se monta la aplicación
 src/main.tsx      Punto de entrada: monta el componente App en la página
 src/App.tsx       Componente principal
 src/index.css     Estilos globales: carga Tailwind CSS
+src/components/   Componentes de la interfaz (p. ej. ImageViewer, el visor con zoom)
 public/           Archivos que se sirven tal cual (p. ej. el icono)
 vite.config.ts    Configuración de Vite
 tsconfig*.json    Configuración de TypeScript

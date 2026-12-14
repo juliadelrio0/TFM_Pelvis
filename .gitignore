@@ -3,6 +3,9 @@ data/
 *.dcm
 *.dicom
 
+# Imágenes de ejemplo para desarrollar (dataset de prueba, solo en local)
+samples/
+
 # Notas personales (solo para mí)
 notas.md
 

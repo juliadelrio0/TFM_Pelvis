@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
+import ImageViewer from './components/ImageViewer'
 
 // Imagen abierta por el usuario.
-//  - url: dirección temporal que crea el navegador para mostrar el archivo.
+//  - url: dirección temporal que crea el navegador para leer el archivo.
 //  - name: nombre del archivo, para enseñarlo en la barra superior.
+//  - element: la imagen ya cargada, que es lo que necesita Konva para pintarla.
 type LoadedImage = {
   url: string
   name: string
+  element: HTMLImageElement
 }
 
 // Componente principal: reparte la pantalla en tres zonas.
@@ -26,7 +29,17 @@ function App() {
     if (image) URL.revokeObjectURL(image.url)
 
     // El archivo no se sube a ningún sitio: el navegador lo lee en local.
-    setImage({ url: URL.createObjectURL(file), name: file.name })
+    const url = URL.createObjectURL(file)
+
+    // Cargamos la imagen en un elemento <img> en memoria. Cuando termina de
+    // cargarse (onload), ya conocemos su tamaño y la guardamos en el estado.
+    const element = new window.Image()
+    element.onload = () => setImage({ url, name: file.name, element })
+    element.onerror = () => {
+      URL.revokeObjectURL(url)
+      alert('No se ha podido abrir la imagen. Usa un archivo PNG o JPEG.')
+    }
+    element.src = url
 
     // Vaciamos el selector para poder volver a abrir el mismo archivo.
     event.target.value = ''
@@ -58,19 +71,16 @@ function App() {
 
       {/* min-h-0 permite que los hijos tengan su propio scroll dentro del flex */}
       <main className="flex min-h-0 flex-1">
-        {/* Zona de la imagen: fondo oscuro, como un visor radiológico */}
-        <section className="flex min-w-0 flex-1 items-center justify-center bg-neutral-900 p-4">
-          {image ? (
-            // object-contain: la imagen se ajusta al espacio sin deformarse.
-            <img
-              src={image.url}
-              alt="Radiografía abierta"
-              className="max-h-full max-w-full object-contain"
-            />
-          ) : (
+        {/* Zona de la imagen: fondo oscuro, como un visor radiológico.
+            key={image.url}: con cada imagen nueva React crea un visor nuevo,
+            así el zoom y la posición vuelven a empezar «ajustados a la pantalla». */}
+        {image ? (
+          <ImageViewer key={image.url} image={image.element} />
+        ) : (
+          <section className="flex min-w-0 flex-1 items-center justify-center bg-neutral-900">
             <p className="text-neutral-400">Ninguna imagen cargada</p>
-          )}
-        </section>
+          </section>
+        )}
 
         {/* Panel lateral: si el contenido no cabe, hace scroll por sí solo */}
         <aside className="w-80 space-y-4 overflow-y-auto border-l border-neutral-300 bg-white p-4">
