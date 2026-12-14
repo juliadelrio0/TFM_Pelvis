@@ -5,8 +5,9 @@ import FractureForm from './components/FractureForm'
 import FractureList from './components/FractureList'
 import HipSection from './components/HipSection'
 import ImageViewer from './components/ImageViewer'
-import type { RegionShape } from './components/ImageViewer'
+import type { AnnotationShape } from './components/ImageViewer'
 import { annotationConfig } from './config/annotationConfig'
+import { selectionKey } from './types'
 import type {
   DrawTarget,
   FieldValue,
@@ -16,6 +17,7 @@ import type {
   HipSide,
   HipValues,
   Region,
+  Selection,
 } from './types'
 
 // Caderas sin ningún campo rellenado ni región dibujada (estado inicial).
@@ -49,8 +51,8 @@ function App() {
   const [image, setImage] = useState<LoadedImage | null>(null)
   // Cuadros de fractura marcados sobre la imagen actual.
   const [boxes, setBoxes] = useState<FractureBox[]>([])
-  // id del cuadro seleccionado, o null si no hay ninguno.
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  // Lo que está seleccionado (una fractura o una región de cadera), o null.
+  const [selection, setSelection] = useState<Selection | null>(null)
   // Qué se dibuja al arrastrar sobre la imagen; null = modo «Mover».
   const [drawTarget, setDrawTarget] = useState<DrawTarget | null>(null)
   // Campos de la imagen completa (categoría global AO/OTA...), por id de campo.
@@ -86,6 +88,21 @@ function App() {
     }))
   }
 
+  // Borra la región de un campo en una cadera (el valor del campo se mantiene).
+  function deleteHipRegion(side: HipSide, fieldId: string) {
+    setHipRegions((previous) => {
+      const sideRegions = { ...previous[side] } // Copia, no modificamos el original.
+      delete sideRegions[fieldId]
+      return { ...previous, [side]: sideRegions }
+    })
+    if (isSelected({ kind: 'hipRegion', side, fieldId })) setSelection(null)
+  }
+
+  // ¿Es esta la selección actual? Comparamos por su texto único.
+  function isSelected(candidate: Selection): boolean {
+    return selection !== null && selectionKey(selection) === selectionKey(candidate)
+  }
+
   // Al terminar de dibujar un cuadro en el visor: según lo que se estaba
   // dibujando, es una fractura nueva o la región de una cadera.
   function handleFinishDrawing(region: Region) {
@@ -96,8 +113,10 @@ function App() {
       // Seguimos en modo «Dibujar fractura»: puede haber varias.
     } else {
       setHipRegion(drawTarget.side, drawTarget.fieldId, region)
-      // Cada región es única: al terminarla volvemos al modo «Mover».
+      // Cada región es única: al terminarla volvemos al modo «Mover»
+      // y la dejamos seleccionada, igual que una fractura recién dibujada.
       setDrawTarget(null)
+      setSelection(drawTarget)
     }
   }
 
@@ -105,7 +124,7 @@ function App() {
   // anterior: React solo detecta el cambio si el estado es un objeto distinto.
   function addBox(box: FractureBox) {
     setBoxes((previous) => [...previous, box])
-    setSelectedId(box.id) // El cuadro recién dibujado queda seleccionado.
+    setSelection({ kind: 'fracture', id: box.id }) // Queda seleccionado.
   }
 
   // Sustituye un cuadro por su versión modificada (tras moverlo o redimensionarlo).
@@ -136,10 +155,17 @@ function App() {
   // Borra un cuadro: nos quedamos con todos los que tienen otro id.
   function deleteBox(id: string) {
     setBoxes((previous) => previous.filter((box) => box.id !== id))
-    if (selectedId === id) setSelectedId(null)
+    if (isSelected({ kind: 'fracture', id })) setSelection(null)
   }
 
-  // Atajos de teclado: Supr (o Retroceso) borra el cuadro seleccionado,
+  // Borra lo que esté seleccionado, sea fractura o región.
+  function deleteSelected() {
+    if (selection === null) return
+    if (selection.kind === 'fracture') deleteBox(selection.id)
+    else deleteHipRegion(selection.side, selection.fieldId)
+  }
+
+  // Atajos de teclado: Supr (o Retroceso) borra lo seleccionado,
   // Esc quita la selección y sale del modo dibujo.
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -148,13 +174,10 @@ function App() {
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) return
 
       if (event.key === 'Escape') {
-        setSelectedId(null)
+        setSelection(null)
         setDrawTarget(null)
-      } else if (
-        (event.key === 'Delete' || event.key === 'Backspace') &&
-        selectedId !== null
-      ) {
-        deleteBox(selectedId)
+      } else if (event.key === 'Delete' || event.key === 'Backspace') {
+        deleteSelected()
       }
     }
 
@@ -163,26 +186,43 @@ function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   })
 
+  // id de la fractura seleccionada (si lo seleccionado es una fractura).
+  const selectedFractureId = selection?.kind === 'fracture' ? selection.id : null
   // Fractura seleccionada y su posición en la lista (para el título del formulario).
-  const selectedIndex = boxes.findIndex((box) => box.id === selectedId)
+  const selectedIndex = boxes.findIndex((box) => box.id === selectedFractureId)
   const selectedBox = selectedIndex >= 0 ? boxes[selectedIndex] : null
 
-  // Lista de regiones de cadera para el visor, con su color y su etiqueta
-  // («Singh D», «Artrosis I»...). Solo campos con región en la configuración.
-  const regionShapes: RegionShape[] = []
+  // Lista de cuadros para el visor, con su color, su etiqueta y qué hacer
+  // cuando se mueven o redimensionan. Primero las regiones de cadera y luego
+  // las fracturas: así las fracturas quedan por encima.
+  const shapes: AnnotationShape[] = []
   for (const { side, short } of HIP_SIDES) {
     for (const field of annotationConfig.hipFields) {
       const region = hipRegions[side][field.id]
       if (region && field.regionColor) {
-        regionShapes.push({
-          key: `${side}-${field.id}`,
+        const regionSelection: Selection = { kind: 'hipRegion', side, fieldId: field.id }
+        shapes.push({
+          key: selectionKey(regionSelection),
+          selection: regionSelection,
           region,
           color: field.regionColor,
           label: `${field.regionLabel ?? field.label} ${short}`,
+          onChange: (updated) => setHipRegion(side, field.id, updated),
         })
       }
     }
   }
+  boxes.forEach((box, index) => {
+    const boxSelection: Selection = { kind: 'fracture', id: box.id }
+    shapes.push({
+      key: selectionKey(boxSelection),
+      selection: boxSelection,
+      region: { x: box.x, y: box.y, width: box.width, height: box.height },
+      color: annotationConfig.fractureColor,
+      label: String(index + 1), // Mismo número que en la lista del panel.
+      onChange: (updated) => updateBox({ ...box, ...updated }),
+    })
+  })
 
   // Color y descripción de lo que se está dibujando, para el visor.
   let drawColor = annotationConfig.fractureColor
@@ -214,7 +254,7 @@ function App() {
       setImage({ url, name: file.name, element })
       // De momento, al abrir otra imagen se descartan las anotaciones de la anterior.
       setBoxes([])
-      setSelectedId(null)
+      setSelection(null)
       setDrawTarget(null)
       setImageValues({})
       setHipValues(EMPTY_HIP_VALUES)
@@ -263,17 +303,14 @@ function App() {
           <ImageViewer
             key={image.url}
             image={image.element}
-            boxes={boxes}
-            fractureColor={annotationConfig.fractureColor}
-            regions={regionShapes}
-            selectedId={selectedId}
+            shapes={shapes}
+            selectedKey={selection ? selectionKey(selection) : null}
+            onSelect={setSelection}
             drawTarget={drawTarget}
             drawColor={drawColor}
             drawDescription={drawDescription}
             onChangeDrawTarget={setDrawTarget}
             onFinishDrawing={handleFinishDrawing}
-            onUpdateBox={updateBox}
-            onSelectBox={setSelectedId}
           />
         ) : (
           <section className="flex min-w-0 flex-1 items-center justify-center bg-neutral-900">
@@ -286,8 +323,8 @@ function App() {
           <PanelSection title="Fracturas">
             <FractureList
               boxes={boxes}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
+              selectedId={selectedFractureId}
+              onSelect={(id) => setSelection({ kind: 'fracture', id })}
               onDelete={deleteBox}
             />
             {selectedBox && (
@@ -330,6 +367,15 @@ function App() {
                   setDrawTarget({ kind: 'hipRegion', side, fieldId })
                 }
                 onCancelDrawing={() => setDrawTarget(null)}
+                selectedFieldId={
+                  selection?.kind === 'hipRegion' && selection.side === side
+                    ? selection.fieldId
+                    : null
+                }
+                onSelectRegion={(fieldId) =>
+                  setSelection({ kind: 'hipRegion', side, fieldId })
+                }
+                onDeleteRegion={(fieldId) => deleteHipRegion(side, fieldId)}
               />
             </PanelSection>
           ))}

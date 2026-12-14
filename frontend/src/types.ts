@@ -86,13 +86,26 @@ export type HipValues = Record<HipSide, FieldValues>
 // Ejemplo: { right: { singh: {x, y, width, height} }, left: {} }
 export type HipRegions = Record<HipSide, Record<string, Region>>
 
+// Identifica la región de un campo (Singh, artrosis...) en una cadera concreta.
+export type HipRegionRef = { kind: 'hipRegion'; side: HipSide; fieldId: string }
+
 // Qué se va a dibujar al arrastrar sobre la imagen:
-//  - una fractura, o
-//  - la región de un campo (Singh, artrosis...) en una cadera concreta.
+//  - una fractura nueva, o
+//  - la región de un campo en una cadera.
 // null (fuera de este tipo) significa «no se está dibujando»: modo Mover.
-export type DrawTarget =
-  | { kind: 'fracture' }
-  | { kind: 'hipRegion'; side: HipSide; fieldId: string }
+export type DrawTarget = { kind: 'fracture' } | HipRegionRef
+
+// Qué está seleccionado: una fractura concreta (por su id) o una región de cadera.
+// null (fuera de este tipo) significa «nada seleccionado».
+export type Selection = { kind: 'fracture'; id: string } | HipRegionRef
+
+// Convierte una selección en un texto único («fracture:abc», «right:singh»).
+// Sirve para comparar selecciones y como `key` de React.
+export function selectionKey(selection: Selection): string {
+  return selection.kind === 'fracture'
+    ? `fracture:${selection.id}`
+    : `${selection.side}:${selection.fieldId}`
+}
 
 // Cuadro delimitador de una fractura.
 // Las coordenadas están en píxeles de la imagen original (no de la pantalla):

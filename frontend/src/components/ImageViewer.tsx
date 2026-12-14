@@ -11,7 +11,7 @@ import {
 } from 'react-konva'
 import type Konva from 'konva'
 import type { KonvaEventObject } from 'konva/lib/Node'
-import type { DrawTarget, FractureBox, Region } from '../types'
+import type { DrawTarget, Region, Selection } from '../types'
 
 // Vista actual del lienzo:
 //  - scale: zoom (1 = tamaño real de la imagen, 0.5 = la mitad...).
@@ -32,13 +32,20 @@ type Point = {
   y: number
 }
 
-// Región ya dibujada que el visor solo tiene que mostrar (Singh, artrosis...).
-// App prepara esta lista con el color y el texto de la etiqueta de cada una.
-export type RegionShape = {
+// Un cuadro que el visor muestra y deja editar: una fractura o una región de
+// cadera. App prepara esta lista; el visor no necesita saber qué es cada uno.
+//  - key: identificador único (también sirve para saber cuál está seleccionado).
+//  - selection: lo que se selecciona al hacer clic en él.
+//  - region: posición y tamaño, en coordenadas de la imagen.
+//  - color y label: color del cuadro y texto de su etiqueta.
+//  - onChange: se llama con la nueva posición/tamaño tras moverlo o redimensionarlo.
+export type AnnotationShape = {
   key: string
+  selection: Selection
   region: Region
   color: string
   label: string
+  onChange: (region: Region) => void
 }
 
 // Cuadro que se está dibujando: desde dónde se pulsó hasta dónde está ahora el ratón.
@@ -59,12 +66,11 @@ const MIN_BOX_SIZE = 5
 
 type ImageViewerProps = {
   image: HTMLImageElement
-  boxes: FractureBox[]
-  // Color de los cuadros de fractura (viene de la configuración).
-  fractureColor: string
-  // Regiones de las caderas (Singh, artrosis...). En este paso solo se muestran.
-  regions: RegionShape[]
-  selectedId: string | null
+  // Cuadros a mostrar, en orden de dibujo (los últimos quedan por encima).
+  shapes: AnnotationShape[]
+  // key del cuadro seleccionado, o null.
+  selectedKey: string | null
+  onSelect: (selection: Selection | null) => void
   // Qué se dibuja al arrastrar; null = modo «Mover».
   drawTarget: DrawTarget | null
   // Color del cuadro mientras se dibuja (depende de lo que se esté dibujando).
@@ -75,29 +81,25 @@ type ImageViewerProps = {
   onChangeDrawTarget: (target: DrawTarget | null) => void
   // Se llama al terminar de dibujar un cuadro válido, con su rectángulo.
   onFinishDrawing: (region: Region) => void
-  onUpdateBox: (box: FractureBox) => void
-  onSelectBox: (id: string | null) => void
 }
 
 // Visor de la radiografía: muestra la imagen en un lienzo de Konva y permite
-// hacer zoom con la rueda, moverla arrastrando, dibujar cuadros (fracturas y
-// regiones de cadera) y seleccionar, mover y redimensionar fracturas.
+// hacer zoom con la rueda, moverla arrastrando, dibujar cuadros y seleccionar,
+// mover y redimensionar los cuadros existentes (fracturas y regiones).
 function ImageViewer({
   image,
-  boxes,
-  fractureColor,
-  regions,
-  selectedId,
+  shapes,
+  selectedKey,
+  onSelect,
   drawTarget,
   drawColor,
   drawDescription,
   onChangeDrawTarget,
   onFinishDrawing,
-  onUpdateBox,
-  onSelectBox,
 }: ImageViewerProps) {
   // Si hay algo que dibujar, estamos en modo dibujo; si no, en modo «Mover».
   const isDrawing = drawTarget !== null
+
   // Referencia al <div> que contiene el lienzo, para medir su tamaño.
   const containerRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<Size>({ width: 0, height: 0 })
@@ -107,9 +109,9 @@ function ImageViewer({
   const [view, setView] = useState<View | null>(null)
 
   const [draft, setDraft] = useState<Draft | null>(null)
-  // id del cuadro que se está arrastrando o redimensionando ahora mismo.
+  // key del cuadro que se está arrastrando o redimensionando ahora mismo.
   // Mientras tanto ocultamos su etiqueta, que solo se recoloca al soltar.
-  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingKey, setEditingKey] = useState<string | null>(null)
 
   // Referencias a objetos de Konva: el cuadro seleccionado y el «transformador»
   // (las asas para cambiar el tamaño).
@@ -117,7 +119,7 @@ function ImageViewer({
   const transformerRef = useRef<Konva.Transformer>(null)
 
   // Solo se puede editar un cuadro en modo «Mover» y si hay uno seleccionado.
-  const canEdit = !isDrawing && selectedId !== null
+  const canEdit = !isDrawing && selectedKey !== null
 
   // Konva no tiene una forma «declarativa» de decirle al transformador qué
   // figura editar: hay que engancharlo a mano cuando cambia la selección.
@@ -126,7 +128,7 @@ function ImageViewer({
     if (canEdit && transformerRef.current && selectedRectRef.current) {
       transformerRef.current.nodes([selectedRectRef.current])
     }
-  }, [canEdit, selectedId])
+  }, [canEdit, selectedKey])
 
   // Medimos el contenedor al montarlo y cada vez que cambia de tamaño.
   useEffect(() => {
@@ -186,10 +188,10 @@ function ImageViewer({
     })
   }
 
-  // Al soltar tras arrastrar, guardamos la nueva posición.
-  function handleDragEnd(event: KonvaEventObject<DragEvent>) {
+  // Al soltar tras arrastrar la imagen, guardamos la nueva posición de la vista.
+  function handleStageDragEnd(event: KonvaEventObject<DragEvent>) {
     const stage = event.target.getStage()
-    // Solo nos interesa cuando se arrastra el lienzo entero (no otras figuras).
+    // Solo nos interesa cuando se arrastra el lienzo entero (no un cuadro).
     if (!stage || event.target !== stage) return
     setView({ scale: currentView.scale, x: stage.x(), y: stage.y() })
   }
@@ -227,11 +229,11 @@ function ImageViewer({
   // --- Selección ---
 
   // Clic en un cuadro (solo en modo «Mover»): lo selecciona.
-  function handleBoxClick(event: KonvaEventObject<MouseEvent>, id: string) {
+  function handleShapeClick(event: KonvaEventObject<MouseEvent>, shape: AnnotationShape) {
     if (isDrawing) return
     // Evita que el clic llegue también al lienzo (que quitaría la selección).
     event.cancelBubble = true
-    onSelectBox(id)
+    onSelect(shape.selection)
   }
 
   // Clic en cualquier otra parte del lienzo (modo «Mover»): quita la selección.
@@ -240,47 +242,49 @@ function ImageViewer({
     if (isDrawing) return
     // Un clic en un asa del transformador no debe quitar la selección.
     if (event.target.getParent()?.getClassName() === 'Transformer') return
-    onSelectBox(null)
+    onSelect(null)
   }
 
   // --- Edición: mover y cambiar el tamaño ---
 
   // Al soltar un cuadro arrastrado: guardamos su nueva posición.
-  function handleBoxDragEnd(event: KonvaEventObject<DragEvent>, box: FractureBox) {
+  function handleShapeDragEnd(
+    event: KonvaEventObject<DragEvent>,
+    shape: AnnotationShape,
+  ) {
     event.cancelBubble = true // Que el lienzo no lo tome por un arrastre de la imagen.
-    setEditingId(null)
+    setEditingKey(null)
     const node = event.target
-    const updated = clampBoxToImage({ ...box, x: node.x(), y: node.y() }, image)
+    const updated = clampRegionToImage(
+      { ...shape.region, x: node.x(), y: node.y() },
+      image,
+    )
     // Recolocamos la figura a mano: si el valor ajustado coincide con el que
     // ya había en el estado, React no vería cambios y el cuadro se quedaría fuera.
     node.position({ x: updated.x, y: updated.y })
-    onUpdateBox(updated)
+    shape.onChange(updated)
   }
 
   // Al soltar un asa del transformador: guardamos el nuevo tamaño.
   // El transformador no cambia width/height, sino la escala de la figura.
   // Convertimos esa escala en un ancho y un alto nuevos y la dejamos en 1.
-  function handleTransformEnd(box: FractureBox) {
-    setEditingId(null)
+  function handleShapeTransformEnd(shape: AnnotationShape) {
+    setEditingKey(null)
     const node = selectedRectRef.current
     if (!node) return
 
-    const width = node.width() * node.scaleX()
-    const height = node.height() * node.scaleY()
-    const updated = clampBoxToImage(
-      { ...box, x: node.x(), y: node.y(), width, height },
+    const updated = clampRegionToImage(
+      {
+        x: node.x(),
+        y: node.y(),
+        width: node.width() * node.scaleX(),
+        height: node.height() * node.scaleY(),
+      },
       image,
     )
     // Igual que al arrastrar: dejamos la figura exactamente como el valor guardado.
-    node.setAttrs({
-      x: updated.x,
-      y: updated.y,
-      width: updated.width,
-      height: updated.height,
-      scaleX: 1,
-      scaleY: 1,
-    })
-    onUpdateBox(updated)
+    node.setAttrs({ ...updated, scaleX: 1, scaleY: 1 })
+    shape.onChange(updated)
   }
 
   return (
@@ -301,7 +305,7 @@ function ImageViewer({
           y={currentView.y}
           draggable={!isDrawing}
           onWheel={handleWheel}
-          onDragEnd={handleDragEnd}
+          onDragEnd={handleStageDragEnd}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={finishDrawing}
@@ -311,74 +315,44 @@ function ImageViewer({
           <Layer>
             <KonvaImage image={image} />
 
-            {/* Regiones de las caderas (Singh, artrosis), cada una con su color.
-                En este paso solo se muestran: listening={false} hace que los
-                clics las atraviesen. Van antes que las fracturas: quedan debajo. */}
-            {regions.map((shape) => (
-              <Rect
-                key={shape.key}
-                {...shape.region}
-                stroke={shape.color}
-                strokeWidth={2}
-                strokeScaleEnabled={false}
-                fill={hexToRgba(shape.color, 0.08)}
-                listening={false}
-              />
-            ))}
-
-            {/* Cuadros de fractura ya guardados. Todos con el color de fractura;
-                el seleccionado se distingue por el borde más grueso y el
+            {/* Cuadros (fracturas y regiones), cada uno con su color.
+                El seleccionado se distingue por el borde más grueso y el
                 relleno más intenso (no por el color, que indica el tipo). */}
-            {boxes.map((box) => {
-              const isSelected = box.id === selectedId
+            {shapes.map((shape) => {
+              const isSelected = shape.key === selectedKey
               return (
                 <Rect
-                  key={box.id}
+                  key={shape.key}
                   // Solo el cuadro seleccionado tiene referencia (para el transformador).
                   ref={isSelected ? selectedRectRef : undefined}
+                  {...shape.region}
                   draggable={isSelected && !isDrawing}
-                  onDragStart={() => setEditingId(box.id)}
-                  onDragEnd={(event) => handleBoxDragEnd(event, box)}
-                  onTransformStart={() => setEditingId(box.id)}
-                  onTransformEnd={() => handleTransformEnd(box)}
-                  x={box.x}
-                  y={box.y}
-                  width={box.width}
-                  height={box.height}
-                  stroke={fractureColor}
+                  onDragStart={() => setEditingKey(shape.key)}
+                  onDragEnd={(event) => handleShapeDragEnd(event, shape)}
+                  onTransformStart={() => setEditingKey(shape.key)}
+                  onTransformEnd={() => handleShapeTransformEnd(shape)}
+                  onClick={(event) => handleShapeClick(event, shape)}
+                  stroke={shape.color}
                   strokeWidth={isSelected ? 4 : 2}
                   // El grosor del borde no cambia con el zoom.
                   strokeScaleEnabled={false}
                   // Relleno semitransparente del mismo color. Además permite
                   // hacer clic dentro del cuadro y no solo en su borde.
-                  fill={hexToRgba(fractureColor, isSelected ? 0.25 : 0.08)}
-                  onClick={(event) => handleBoxClick(event, box.id)}
+                  fill={hexToRgba(shape.color, isSelected ? 0.25 : 0.08)}
                 />
               )
             })}
 
             {/* Etiquetas, encima de la esquina superior izquierda de cada cuadro.
-                Van después de todos los cuadros para quedar por encima.
-                Primero las de las regiones («Singh D»...) y luego las de las
-                fracturas (su número). */}
-            {regions.map((shape) => (
-              <BoxLabel
-                key={shape.key}
-                x={shape.region.x}
-                y={shape.region.y}
-                text={shape.label}
-                color={shape.color}
-                scale={currentView.scale}
-              />
-            ))}
-            {boxes.map((box, index) =>
-              box.id === editingId ? null : (
+                Van después de todos los cuadros para quedar por encima. */}
+            {shapes.map((shape) =>
+              shape.key === editingKey ? null : (
                 <BoxLabel
-                  key={box.id}
-                  x={box.x}
-                  y={box.y}
-                  text={String(index + 1)}
-                  color={fractureColor}
+                  key={shape.key}
+                  x={shape.region.x}
+                  y={shape.region.y}
+                  text={shape.label}
+                  color={shape.color}
                   scale={currentView.scale}
                 />
               ),
@@ -492,6 +466,7 @@ type BoxLabelProps = {
 }
 
 // Etiqueta pequeña (fondo de color y texto oscuro) pegada encima de un cuadro.
+// listening={false}: no recibe clics (los atraviesan hasta lo que haya debajo).
 function BoxLabel({ x, y, text, color, scale }: BoxLabelProps) {
   return (
     <Label
@@ -528,7 +503,7 @@ function hexToRgba(hex: string, alpha: number): string {
 
 // Convierte el cuadro en dibujo (dos esquinas) en x, y, ancho y alto.
 // Math.min/abs hacen que funcione aunque se arrastre hacia arriba o a la izquierda.
-function draftToRect(draft: Draft) {
+function draftToRect(draft: Draft): Region {
   return {
     x: Math.min(draft.start.x, draft.current.x),
     y: Math.min(draft.start.y, draft.current.y),
@@ -550,17 +525,16 @@ function clampToImage(point: Point, image: HTMLImageElement): Point {
   }
 }
 
-// Ajusta un cuadro para que no se salga de la imagen:
+// Ajusta un rectángulo para que no se salga de la imagen:
 // primero recorta el tamaño si es mayor que la imagen y luego lo desplaza dentro.
-function clampBoxToImage(box: FractureBox, image: HTMLImageElement): FractureBox {
-  const width = Math.min(box.width, image.width)
-  const height = Math.min(box.height, image.height)
+function clampRegionToImage(region: Region, image: HTMLImageElement): Region {
+  const width = Math.min(region.width, image.width)
+  const height = Math.min(region.height, image.height)
   return {
-    ...box,
     width,
     height,
-    x: clamp(box.x, 0, image.width - width),
-    y: clamp(box.y, 0, image.height - height),
+    x: clamp(region.x, 0, image.width - width),
+    y: clamp(region.y, 0, image.height - height),
   }
 }
 
