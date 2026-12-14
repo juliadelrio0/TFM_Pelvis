@@ -4,8 +4,17 @@ import FractureForm from './components/FractureForm'
 import FractureList from './components/FractureList'
 import ImageViewer from './components/ImageViewer'
 import { annotationConfig } from './config/annotationConfig'
-import FieldSelect from './components/FieldSelect'
-import type { FieldValue, FieldValues, FractureBox } from './types'
+import FieldGroup from './components/FieldGroup'
+import type {
+  FieldValue,
+  FieldValues,
+  FractureBox,
+  HipSide,
+  HipValues,
+} from './types'
+
+// Caderas sin ningún campo rellenado (estado inicial).
+const EMPTY_HIP_VALUES: HipValues = { right: {}, left: {} }
 
 // Imagen abierta por el usuario.
 //  - url: dirección temporal que crea el navegador para leer el archivo.
@@ -34,6 +43,21 @@ function App() {
   // Cambia un campo de la imagen. value undefined = vuelve a «sin rellenar».
   function updateImageField(fieldId: string, value: FieldValue | undefined) {
     setImageValues((previous) => withFieldValue(previous, fieldId, value))
+  }
+
+  // Campos de cada cadera (Singh, Tönnis...), separados por lado.
+  const [hipValues, setHipValues] = useState<HipValues>(EMPTY_HIP_VALUES)
+
+  // Cambia un campo de una cadera. Solo se modifica el lado indicado.
+  function updateHipField(
+    side: HipSide,
+    fieldId: string,
+    value: FieldValue | undefined,
+  ) {
+    setHipValues((previous) => ({
+      ...previous,
+      [side]: withFieldValue(previous[side], fieldId, value),
+    }))
   }
 
   // Añade un cuadro nuevo. Creamos una lista nueva en vez de modificar la
@@ -121,6 +145,7 @@ function App() {
       setBoxes([])
       setSelectedId(null)
       setImageValues({})
+      setHipValues(EMPTY_HIP_VALUES)
     }
     element.onerror = () => {
       URL.revokeObjectURL(url)
@@ -199,19 +224,32 @@ function App() {
           </PanelSection>
           {/* Campos de la imagen completa: salen de imageFields en la configuración */}
           <PanelSection title="Imagen">
-            <div className="space-y-3">
-              {annotationConfig.imageFields.map((field) => (
-                <FieldSelect
-                  key={field.id}
-                  field={field}
-                  value={imageValues[field.id]}
-                  onChange={(value) => updateImageField(field.id, value)}
-                />
-              ))}
-            </div>
+            <FieldGroup
+              fields={annotationConfig.imageFields}
+              values={imageValues}
+              onChangeField={updateImageField}
+            />
           </PanelSection>
-          <PanelSection title="Cadera derecha">Pendiente.</PanelSection>
-          <PanelSection title="Cadera izquierda">Pendiente.</PanelSection>
+
+          {/* Campos de cada cadera: salen de hipFields. Lado = lado del paciente. */}
+          <PanelSection title="Cadera derecha">
+            <FieldGroup
+              fields={annotationConfig.hipFields}
+              values={hipValues.right}
+              onChangeField={(fieldId, value) =>
+                updateHipField('right', fieldId, value)
+              }
+            />
+          </PanelSection>
+          <PanelSection title="Cadera izquierda">
+            <FieldGroup
+              fields={annotationConfig.hipFields}
+              values={hipValues.left}
+              onChangeField={(fieldId, value) =>
+                updateHipField('left', fieldId, value)
+              }
+            />
+          </PanelSection>
         </aside>
       </main>
     </div>

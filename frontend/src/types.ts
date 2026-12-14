@@ -57,6 +57,13 @@ export type AnnotationConfig = {
 // Anotaciones
 // ---------------------------------------------------------------------------
 
+// Lado del paciente (no de la pantalla).
+export type HipSide = 'right' | 'left'
+
+// Campos de cada cadera (Singh, Tönnis...), por separado para cada lado.
+// Ejemplo: { right: { singh: {...} }, left: {} }
+export type HipValues = Record<HipSide, FieldValues>
+
 // Cuadro delimitador de una fractura.
 // Las coordenadas están en píxeles de la imagen original (no de la pantalla):
 // (x, y) es la esquina superior izquierda; width y height, el ancho y el alto.
