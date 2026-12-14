@@ -39,6 +39,7 @@ export type FieldOption = {
 //    desactivado con este aviso.
 //  - regionColor: solo en campos con región dibujable (Singh, artrosis):
 //    color de su cuadro en la imagen, en formato «#rrggbb».
+//  - regionLabel: nombre corto para la etiqueta de la región («Singh»).
 export type FieldDefinition = {
   id: string
   label: string
@@ -46,6 +47,7 @@ export type FieldDefinition = {
   options: FieldOption[]
   pending?: string
   regionColor?: string
+  regionLabel?: string
 }
 
 // Archivo de configuración completo: campos por fractura, por imagen y por cadera.
@@ -62,12 +64,35 @@ export type AnnotationConfig = {
 // Anotaciones
 // ---------------------------------------------------------------------------
 
+// Rectángulo en coordenadas de la imagen original (píxeles de la radiografía):
+// (x, y) es la esquina superior izquierda; width y height, el ancho y el alto.
+export type Region = {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 // Lado del paciente (no de la pantalla).
 export type HipSide = 'right' | 'left'
 
 // Campos de cada cadera (Singh, Tönnis...), por separado para cada lado.
 // Ejemplo: { right: { singh: {...} }, left: {} }
 export type HipValues = Record<HipSide, FieldValues>
+
+// Regiones dibujadas en cada cadera, por lado y por id de campo.
+// Como solo hay un hueco por campo y lado, no puede haber dos regiones de
+// Singh en la misma cadera. Un campo que no aparece no tiene región.
+// Ejemplo: { right: { singh: {x, y, width, height} }, left: {} }
+export type HipRegions = Record<HipSide, Record<string, Region>>
+
+// Qué se va a dibujar al arrastrar sobre la imagen:
+//  - una fractura, o
+//  - la región de un campo (Singh, artrosis...) en una cadera concreta.
+// null (fuera de este tipo) significa «no se está dibujando»: modo Mover.
+export type DrawTarget =
+  | { kind: 'fracture' }
+  | { kind: 'hipRegion'; side: HipSide; fieldId: string }
 
 // Cuadro delimitador de una fractura.
 // Las coordenadas están en píxeles de la imagen original (no de la pantalla):

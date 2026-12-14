@@ -1,20 +1,34 @@
 import { useEffect, useState } from 'react'
 import type { ChangeEvent, ReactNode } from 'react'
+import FieldGroup from './components/FieldGroup'
 import FractureForm from './components/FractureForm'
 import FractureList from './components/FractureList'
+import HipSection from './components/HipSection'
 import ImageViewer from './components/ImageViewer'
+import type { RegionShape } from './components/ImageViewer'
 import { annotationConfig } from './config/annotationConfig'
-import FieldGroup from './components/FieldGroup'
 import type {
+  DrawTarget,
   FieldValue,
   FieldValues,
   FractureBox,
+  HipRegions,
   HipSide,
   HipValues,
+  Region,
 } from './types'
 
-// Caderas sin ningún campo rellenado (estado inicial).
+// Caderas sin ningún campo rellenado ni región dibujada (estado inicial).
 const EMPTY_HIP_VALUES: HipValues = { right: {}, left: {} }
+const EMPTY_HIP_REGIONS: HipRegions = { right: {}, left: {} }
+
+// Las dos caderas, en el orden en que aparecen en el panel, con sus textos.
+// (Siempre lado del paciente.)
+const HIP_SIDES: { side: HipSide; title: string; name: string; short: string }[] =
+  [
+    { side: 'right', title: 'Cadera derecha', name: 'derecha', short: 'D' },
+    { side: 'left', title: 'Cadera izquierda', name: 'izquierda', short: 'I' },
+  ]
 
 // Imagen abierta por el usuario.
 //  - url: dirección temporal que crea el navegador para leer el archivo.
@@ -37,16 +51,19 @@ function App() {
   const [boxes, setBoxes] = useState<FractureBox[]>([])
   // id del cuadro seleccionado, o null si no hay ninguno.
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // Qué se dibuja al arrastrar sobre la imagen; null = modo «Mover».
+  const [drawTarget, setDrawTarget] = useState<DrawTarget | null>(null)
   // Campos de la imagen completa (categoría global AO/OTA...), por id de campo.
   const [imageValues, setImageValues] = useState<FieldValues>({})
+  // Campos de cada cadera (Singh, Tönnis...), separados por lado.
+  const [hipValues, setHipValues] = useState<HipValues>(EMPTY_HIP_VALUES)
+  // Regiones dibujadas en cada cadera, separadas por lado y por campo.
+  const [hipRegions, setHipRegions] = useState<HipRegions>(EMPTY_HIP_REGIONS)
 
   // Cambia un campo de la imagen. value undefined = vuelve a «sin rellenar».
   function updateImageField(fieldId: string, value: FieldValue | undefined) {
     setImageValues((previous) => withFieldValue(previous, fieldId, value))
   }
-
-  // Campos de cada cadera (Singh, Tönnis...), separados por lado.
-  const [hipValues, setHipValues] = useState<HipValues>(EMPTY_HIP_VALUES)
 
   // Cambia un campo de una cadera. Solo se modifica el lado indicado.
   function updateHipField(
@@ -58,6 +75,30 @@ function App() {
       ...previous,
       [side]: withFieldValue(previous[side], fieldId, value),
     }))
+  }
+
+  // Guarda la región de un campo en una cadera. Si ya había una, la sustituye:
+  // solo existe un hueco por campo y lado.
+  function setHipRegion(side: HipSide, fieldId: string, region: Region) {
+    setHipRegions((previous) => ({
+      ...previous,
+      [side]: { ...previous[side], [fieldId]: region },
+    }))
+  }
+
+  // Al terminar de dibujar un cuadro en el visor: según lo que se estaba
+  // dibujando, es una fractura nueva o la región de una cadera.
+  function handleFinishDrawing(region: Region) {
+    if (drawTarget === null) return
+    if (drawTarget.kind === 'fracture') {
+      // attributes vacío: todos los campos de la fractura empiezan «sin rellenar».
+      addBox({ id: crypto.randomUUID(), ...region, attributes: {} })
+      // Seguimos en modo «Dibujar fractura»: puede haber varias.
+    } else {
+      setHipRegion(drawTarget.side, drawTarget.fieldId, region)
+      // Cada región es única: al terminarla volvemos al modo «Mover».
+      setDrawTarget(null)
+    }
   }
 
   // Añade un cuadro nuevo. Creamos una lista nueva en vez de modificar la
@@ -99,7 +140,7 @@ function App() {
   }
 
   // Atajos de teclado: Supr (o Retroceso) borra el cuadro seleccionado,
-  // Esc quita la selección.
+  // Esc quita la selección y sale del modo dibujo.
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       // Si se está escribiendo en un campo del formulario, no hacemos nada.
@@ -108,6 +149,7 @@ function App() {
 
       if (event.key === 'Escape') {
         setSelectedId(null)
+        setDrawTarget(null)
       } else if (
         (event.key === 'Delete' || event.key === 'Backspace') &&
         selectedId !== null
@@ -124,6 +166,35 @@ function App() {
   // Fractura seleccionada y su posición en la lista (para el título del formulario).
   const selectedIndex = boxes.findIndex((box) => box.id === selectedId)
   const selectedBox = selectedIndex >= 0 ? boxes[selectedIndex] : null
+
+  // Lista de regiones de cadera para el visor, con su color y su etiqueta
+  // («Singh D», «Artrosis I»...). Solo campos con región en la configuración.
+  const regionShapes: RegionShape[] = []
+  for (const { side, short } of HIP_SIDES) {
+    for (const field of annotationConfig.hipFields) {
+      const region = hipRegions[side][field.id]
+      if (region && field.regionColor) {
+        regionShapes.push({
+          key: `${side}-${field.id}`,
+          region,
+          color: field.regionColor,
+          label: `${field.regionLabel ?? field.label} ${short}`,
+        })
+      }
+    }
+  }
+
+  // Color y descripción de lo que se está dibujando, para el visor.
+  let drawColor = annotationConfig.fractureColor
+  let drawDescription: string | null = null
+  if (drawTarget?.kind === 'hipRegion') {
+    const field = annotationConfig.hipFields.find(
+      (candidate) => candidate.id === drawTarget.fieldId,
+    )
+    const sideName = HIP_SIDES.find((hip) => hip.side === drawTarget.side)?.name
+    drawColor = field?.regionColor ?? drawColor
+    drawDescription = `${field?.regionLabel ?? field?.label} (cadera ${sideName})`
+  }
 
   // Se ejecuta cuando el usuario elige un archivo en el selector.
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
@@ -144,8 +215,10 @@ function App() {
       // De momento, al abrir otra imagen se descartan las anotaciones de la anterior.
       setBoxes([])
       setSelectedId(null)
+      setDrawTarget(null)
       setImageValues({})
       setHipValues(EMPTY_HIP_VALUES)
+      setHipRegions(EMPTY_HIP_REGIONS)
     }
     element.onerror = () => {
       URL.revokeObjectURL(url)
@@ -192,8 +265,13 @@ function App() {
             image={image.element}
             boxes={boxes}
             fractureColor={annotationConfig.fractureColor}
+            regions={regionShapes}
             selectedId={selectedId}
-            onAddBox={addBox}
+            drawTarget={drawTarget}
+            drawColor={drawColor}
+            drawDescription={drawDescription}
+            onChangeDrawTarget={setDrawTarget}
+            onFinishDrawing={handleFinishDrawing}
             onUpdateBox={updateBox}
             onSelectBox={setSelectedId}
           />
@@ -232,25 +310,29 @@ function App() {
             />
           </PanelSection>
 
-          {/* Campos de cada cadera: salen de hipFields. Lado = lado del paciente. */}
-          <PanelSection title="Cadera derecha">
-            <FieldGroup
-              fields={annotationConfig.hipFields}
-              values={hipValues.right}
-              onChangeField={(fieldId, value) =>
-                updateHipField('right', fieldId, value)
-              }
-            />
-          </PanelSection>
-          <PanelSection title="Cadera izquierda">
-            <FieldGroup
-              fields={annotationConfig.hipFields}
-              values={hipValues.left}
-              onChangeField={(fieldId, value) =>
-                updateHipField('left', fieldId, value)
-              }
-            />
-          </PanelSection>
+          {/* Una sección por cadera: campos de hipFields y sus regiones.
+              Lado = lado del paciente. */}
+          {HIP_SIDES.map(({ side, title }) => (
+            <PanelSection key={side} title={title}>
+              <HipSection
+                fields={annotationConfig.hipFields}
+                values={hipValues[side]}
+                regions={hipRegions[side]}
+                drawingFieldId={
+                  drawTarget?.kind === 'hipRegion' && drawTarget.side === side
+                    ? drawTarget.fieldId
+                    : null
+                }
+                onChangeField={(fieldId, value) =>
+                  updateHipField(side, fieldId, value)
+                }
+                onStartDrawing={(fieldId) =>
+                  setDrawTarget({ kind: 'hipRegion', side, fieldId })
+                }
+                onCancelDrawing={() => setDrawTarget(null)}
+              />
+            </PanelSection>
+          ))}
         </aside>
       </main>
     </div>

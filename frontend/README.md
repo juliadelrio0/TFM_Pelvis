@@ -57,6 +57,9 @@ u opción basta con editar ese archivo:
 - Cada opción tiene `value` (código que se guarda) y `label` (texto visible). Si la opción
   indica ausencia del hallazgo, se marca con `"negative": true`.
 - Si un campo tiene `pending`, se muestra desactivado con ese aviso.
+- `fractureColor`: color de los cuadros de fractura (formato `#rrggbb`).
+- En `hipFields`, un campo con `regionColor` permite dibujar su región en cada cadera,
+  con ese color; `regionLabel` es el nombre corto de su etiqueta en la imagen.
 
 ## Estructura
 
