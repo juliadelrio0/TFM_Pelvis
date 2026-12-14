@@ -63,6 +63,11 @@ const MAX_SCALE = 20
 // Tamaño mínimo (en píxeles de la imagen) para guardar un cuadro.
 // Evita crear cuadros diminutos con un simple clic.
 const MIN_BOX_SIZE = 5
+// Brillo y contraste, en %. 100 % = imagen original. Son ajustes del visor
+// (cómo se ve la imagen), no campos de anotación: no se guardan ni se exportan.
+const MIN_ADJUSTMENT = 50
+const MAX_ADJUSTMENT = 200
+const DEFAULT_ADJUSTMENT = 100
 
 type ImageViewerProps = {
   image: HTMLImageElement
@@ -117,6 +122,26 @@ function ImageViewer({
   // (las asas para cambiar el tamaño).
   const selectedRectRef = useRef<Konva.Rect>(null)
   const transformerRef = useRef<Konva.Transformer>(null)
+
+  // Brillo y contraste de la imagen, en %. Al abrir otra imagen el visor se
+  // crea de nuevo (key={image.url} en App), así que vuelven al 100 %.
+  const [brightness, setBrightness] = useState(DEFAULT_ADJUSTMENT)
+  const [contrast, setContrast] = useState(DEFAULT_ADJUSTMENT)
+
+  // Referencia al nodo de Konva que dibuja la radiografía.
+  const imageRef = useRef<Konva.Image>(null)
+
+  // Konva solo aplica filtros a nodos «cacheados»: guarda una copia de la
+  // imagen y aplica el filtro sobre esa copia (la imagen original no cambia).
+  // pixelRatio: 1 → la copia tiene la misma resolución que la radiografía.
+  // El nodo de la imagen solo existe cuando el lienzo ya se ha dibujado (cuando
+  // conocemos el tamaño del contenedor). Por eso el efecto depende también de
+  // isCanvasReady: así se repite en cuanto aparece el lienzo. Usamos true/false y
+  // no `size` para no rehacer la copia cada vez que cambia el tamaño de la ventana.
+  const isCanvasReady = size.width > 0
+  useEffect(() => {
+    imageRef.current?.cache({ pixelRatio: 1 })
+  }, [image, isCanvasReady])
 
   // Solo se puede editar un cuadro en modo «Mover» y si hay uno seleccionado.
   const canEdit = !isDrawing && selectedKey !== null
@@ -313,7 +338,16 @@ function ImageViewer({
           onClick={handleStageClick}
         >
           <Layer>
-            <KonvaImage image={image} />
+            {/* Filtro con sintaxis CSS (Konva 10 la acepta): el navegador lo
+                aplica de forma nativa, que es rápido. Solo afecta a la imagen,
+                no a los cuadros, que conservan sus colores. */}
+            <KonvaImage
+              ref={imageRef}
+              image={image}
+              filters={[
+                `brightness(${brightness / 100}) contrast(${contrast / 100})`,
+              ]}
+            />
 
             {/* Cuadros (fracturas y regiones), cada uno con su color.
                 El seleccionado se distingue por el borde más grueso y el
@@ -425,7 +459,56 @@ function ImageViewer({
           Ajustar a la pantalla
         </button>
       </div>
+
+      {/* Brillo y contraste, en la esquina inferior izquierda */}
+      <div className="absolute bottom-3 left-3 w-56 space-y-1 rounded bg-white/90 px-3 py-2 text-xs text-neutral-900">
+        <AdjustmentSlider label="Brillo" value={brightness} onChange={setBrightness} />
+        <AdjustmentSlider label="Contraste" value={contrast} onChange={setContrast} />
+        <button
+          type="button"
+          onClick={() => {
+            setBrightness(DEFAULT_ADJUSTMENT)
+            setContrast(DEFAULT_ADJUSTMENT)
+          }}
+          disabled={
+            brightness === DEFAULT_ADJUSTMENT && contrast === DEFAULT_ADJUSTMENT
+          }
+          className="font-medium text-blue-700 hover:underline disabled:cursor-default disabled:text-neutral-400 disabled:no-underline"
+        >
+          Restablecer
+        </button>
+      </div>
     </div>
+  )
+}
+
+type AdjustmentSliderProps = {
+  label: string
+  // Valor actual, en %.
+  value: number
+  onChange: (value: number) => void
+}
+
+// Barra deslizante con su nombre y su valor en %. Se usa para brillo y contraste.
+// <input type="range"> es la barra deslizante nativa del navegador; su valor
+// llega como texto, por eso lo convertimos a número con Number().
+function AdjustmentSlider({ label, value, onChange }: AdjustmentSliderProps) {
+  return (
+    <label className="block">
+      <span className="flex justify-between">
+        <span className="font-medium">{label}</span>
+        <span>{value} %</span>
+      </span>
+      <input
+        type="range"
+        min={MIN_ADJUSTMENT}
+        max={MAX_ADJUSTMENT}
+        step={5}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="w-full"
+      />
+    </label>
   )
 }
 
